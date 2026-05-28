@@ -4,7 +4,7 @@
 \alias{PrattIFTest}
 \title{Pratt Influence Function Test}
 \usage{
-PrattIFTest(y, g, e)
+PrattIFTest(y, g, e, method = c("Wald", "Saddle"))
 }
 \arguments{
 \item{y}{(n x 1) numeric vector. Phenotype.}
@@ -12,11 +12,22 @@ PrattIFTest(y, g, e)
 \item{g}{(n x 1) numeric vector. Genotype.}
 
 \item{e}{(n x 1) numeric vector. Environment.}
+
+\item{method}{Either \dQuote{Wald} (default; chi-square Wald via the
+IF SE) or \dQuote{Saddle} (Lugannani--Rice saddlepoint applied to
+all rows).}
 }
 \value{
-Data.frame of results.
+Data.frame of results with columns \code{term}, \code{method},
+\code{kappa}, \code{se}, \code{chisq}, \code{pval}, and \code{log10pval}.
 }
 \description{
-Computes Wald tests for the Pratt indices corresponding to G, E, and
-H = G * E with inference via the empirical influence function.
+Equivalent to calling \code{\link{PrattTest}} when only per-row inference is
+required; the latter is preferred as the headline API for Pratt testing from
+phenotypes, genotype, and exposure jointly. When \code{method = "Saddle"},
+all rows use row-specific Lugannani--Rice saddlepoint \eqn{p}-values
+computed from the empirical joint covariance of \eqn{(G, E, H)}. The
+\code{kappa}, IF SE, and chi-square columns are left unchanged so that the
+reported effect size and standard error continue to match the standard Pratt
+statistic.
 }

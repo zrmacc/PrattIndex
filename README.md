@@ -38,13 +38,14 @@ head(data)
     ## 5 0 -0.02617408  0.0000000  0.11470254
     ## 6 0  0.25972722  0.0000000 -2.18571720
 
-## Pratt test from individual-level data
+## Pratt test
 
 The function `PrattTest` estimates the Pratt indices for $G$, $E$, and
 $H = G \times E$, calculates standard errors using the empirical
 influence function, and computes 2-sided p-values against
-$H_{0}: \kappa = 0$. Here, we expect a significant result for $H$
-because `beta_h != 0`.
+$H_{0}: \kappa = 0$. By default these p-values use Wald tests. Set
+`method = "Saddle"` to calculate the p-values via the Lugannani–Rice
+saddlepoint approximation.
 
 ``` r
 # Run the Pratt index test for interaction.
@@ -54,10 +55,10 @@ result <- PrattIndex::PrattTest(y = data$y, g = data$g, e = data$e)
 show(result)
 ```
 
-    ##   term method      kappa         se     chisq         pval
-    ## 1    G   Wald 0.07195285 0.01184759  36.88380 1.253833e-09
-    ## 2    E   Wald 0.36145429 0.02264090 254.87051 2.252503e-57
-    ## 3    H   Wald 0.16958181 0.01853812  83.68107 5.813937e-20
+    ##   term method      kappa         se     chisq         pval log10pval
+    ## 1    G   Wald 0.07195285 0.01184759  36.88380 1.253833e-09  -8.90176
+    ## 2    E   Wald 0.36145429 0.02264090 254.87051 2.252503e-57 -56.64733
+    ## 3    H   Wald 0.16958181 0.01853812  83.68107 5.813937e-20 -19.23553
 
 In the output,
 
@@ -71,9 +72,10 @@ In the output,
 
 ## Pratt test from summary statistics
 
-`PrattTestSS` performs Wald tests of $H_{0}: \kappa = 0$ for the Pratt
-indices of $G$, $E$, and $H$ starting from summary statistics. The
-required inputs are:
+`PrattTestSS` performs tests of $H_{0}: \kappa = 0$ for the Pratt
+indices of $G$, $E$, and $H$ starting from summary statistics. By
+default it uses Wald tests; set `method = "Saddle"` to calculate the
+p-value via the saddlepoint approximation. The required inputs are:
 
 1.  The joint-model coefficients $\hat{\beta}_G$, $\hat{\beta}_E$,
     $\hat{\beta}_H$.
@@ -110,16 +112,41 @@ result_ss <- PrattIndex::PrattTestSS(
 show(result_ss)
 ```
 
-    ##   term method      kappa         se     chisq         pval
-    ## 1    G   Wald 0.06608985 0.01046576  39.87753 2.703963e-10
-    ## 2    E   Wald 0.35569628 0.02698061 173.80218 1.093415e-39
-    ## 3    H   Wald 0.16391260 0.02028920  65.26719 6.540135e-16
+    ##   term method      kappa         se     chisq         pval  log10pval
+    ## 1    G   Wald 0.06608985 0.01046576  39.87753 2.703963e-10  -9.567999
+    ## 2    E   Wald 0.35569628 0.02698061 173.80218 1.093415e-39 -38.961215
+    ## 3    H   Wald 0.16391260 0.02028920  65.26719 6.540135e-16 -15.184413
+
+``` r
+# Saddlepoint-based p-value calculation.
+result_ss_saddle <- PrattIndex::PrattTestSS(
+  n = nrow(data),
+  bg = bg,
+  be = be,
+  bh = bh,
+  mu_g = mu_g,
+  var_g = var_g,
+  mean_e = mean_e,
+  var_e = var_e,
+  var_y = var_y,
+  method = "Saddle"
+)
+show(result_ss_saddle)
+```
+
+    ##   term method      kappa         se     chisq         pval log10pval
+    ## 1    G Saddle 0.06608985 0.01046576  39.87753 4.578146e-36 -35.33931
+    ## 2    E Saddle 0.35569628 0.02698061 173.80218 1.358194e-82 -81.86704
+    ## 3    H Saddle 0.16391260 0.02028920  65.26719 5.265710e-25 -24.27854
 
 #### Notes
 
 - In order to minimize the number of inputs required, `PrattTestSS`
-  makes the assumption that $G$ and $E$ are independent. Note that the
-  test starting from individual-level data does not assume $G \perp E$.
+  makes the assumption that $G$ and $E$ are independent when
+  reconstructing the covariance of $(G, E, H)$ from summary statistics.
+  This applies to both Wald and saddlepoint p-values from summary
+  statistics. The test starting from individual-level data uses the
+  empirical covariance matrix and does not assume $G \perp E$.
 
 - Minor allele frequency can be provided in place of the mean and
   variance of $G$. If provided, the mean and variance are calculated as

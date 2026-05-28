@@ -37,9 +37,9 @@ data <- PrattIndex::GenData(
 head(data)
 ```
 
-## Pratt test from individual-level data
+## Pratt test
 
-The function `PrattTest` estimates the Pratt indices for $G$, $E$, and $H = G \times E$, calculates standard errors using the empirical influence function, and computes 2-sided p-values against $H_{0}: \kappa = 0$. Here, we expect a significant result for $H$ because `beta_h != 0`.
+The function `PrattTest` estimates the Pratt indices for $G$, $E$, and $H = G \times E$, calculates standard errors using the empirical influence function, and computes 2-sided p-values against $H_{0}: \kappa = 0$. By default these p-values use Wald tests. Set `method = "Saddle"` to calculate the p-values via the Lugannani--Rice saddlepoint approximation.
 
 ```{R, cache=FALSE, results='hold'}
 # Run the Pratt index test for interaction.
@@ -59,14 +59,14 @@ In the output,
 
 ## Pratt test from summary statistics
 
-`PrattTestSS` performs Wald tests of $H_{0}: \kappa = 0$ for the Pratt indices of $G$, $E$, and $H$ starting from summary statistics. The required inputs are:
+`PrattTestSS` performs tests of $H_{0}: \kappa = 0$ for the Pratt indices of $G$, $E$, and $H$ starting from summary statistics. By default it uses Wald tests; set `method = "Saddle"` to calculate the p-value via the saddlepoint approximation. The required inputs are:
 
 1. The joint-model coefficients $\hat{\beta}_G$, $\hat{\beta}_E$, $\hat{\beta}_H$.
 2. The mean and variance of the variant $G$.
 3. The mean and variance of the environment $E$.
 4. The marginal variance of $Y$. 
 
-```{R, cache=FALSE, results='hold'}
+```{R, cache=FALSE}
 # 1. Fit joint model and extract coefficients
 fit <- lm(y ~ g + e + I(g * e), data = data)
 bg  <- unname(coef(fit)["g"])
@@ -93,10 +93,25 @@ result_ss <- PrattIndex::PrattTestSS(
   var_y = var_y
 )
 show(result_ss)
+
+# Saddlepoint-based p-value calculation.
+result_ss_saddle <- PrattIndex::PrattTestSS(
+  n = nrow(data),
+  bg = bg,
+  be = be,
+  bh = bh,
+  mu_g = mu_g,
+  var_g = var_g,
+  mean_e = mean_e,
+  var_e = var_e,
+  var_y = var_y,
+  method = "Saddle"
+)
+show(result_ss_saddle)
 ```
 
 #### Notes
 
-* In order to minimize the number of inputs required, `PrattTestSS` makes the assumption that $G$ and $E$ are independent. Note that the test starting from individual-level data does not assume $G \perp E$. 
+* In order to minimize the number of inputs required, `PrattTestSS` makes the assumption that $G$ and $E$ are independent when reconstructing the covariance of $(G, E, H)$ from summary statistics. This applies to both Wald and saddlepoint p-values from summary statistics. The test starting from individual-level data uses the empirical covariance matrix and does not assume $G \perp E$.
 
 * Minor allele frequency can be provided in place of the mean and variance of $G$. If provided, the mean and variance are calculated as `mu_g <- 2 * maf` and `var_g <- 2 * maf * (1 - maf)`.

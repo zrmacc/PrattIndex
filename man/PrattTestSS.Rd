@@ -14,7 +14,8 @@ PrattTestSS(
   mu_g = NULL,
   var_g = NULL,
   mean_e,
-  var_e
+  var_e,
+  method = c("Wald", "Saddle")
 )
 }
 \arguments{
@@ -40,17 +41,24 @@ Provide either \code{maf} or \code{mu_g} and \code{var_g}.}
 \item{mean_e}{Marginal mean of E.}
 
 \item{var_e}{Marginal variance of E.}
+
+\item{method}{Either \dQuote{Wald} or \dQuote{Saddle}; saddlepoint
+inference replaces the \eqn{p}-value for all three rows while retaining
+Wald \code{kappa}, \code{se}, and \code{chisq} summaries.}
 }
 \value{
-Data.frame with \code{term} (G, E, H), \code{method} (\dQuote{Wald}),
-\code{kappa}, \code{se}, \code{chisq}, and \code{pval}.
+Data.frame with \code{term} (G, E, H), \code{method}, \code{kappa}, \code{se},
+\code{chisq}, \code{pval}, and \code{log10pval}.
 }
 \description{
-Computes Wald tests for the Pratt indices for G, E, and H using the same
-inputs as the internal null-calibrated score test. The standard errors use the delta-method
-variance (gradient of kappa with respect to beta times variance of beta),
-which is asymptotically equivalent to the empirical influence-function
-variance used by \code{PrattIFTest} when the model holds. The exact
-influence-function variance (mean of IF^2) would require individual-level
-data or an analytic expectation under the full distribution of (G, E, Y).
+Assuming \eqn{G \perp E}, rebuilds covariance among \eqn{(G,E,H)},
+joint Pratt indices \eqn{(\kappa_G,\kappa_E,\kappa_H)}, and delta-method Wald
+standard errors analogous to influence-function summaries from individual-level data.
+}
+\details{
+With \code{method = "Wald"}, all rows use delta-method Wald chi-square
+\eqn{p}-values. With \code{method = "Saddle"}, all rows keep the same
+\code{kappa}, \code{se}, and \code{chisq} columns, but replace \code{pval}
+with row-specific Lugannani--Rice saddlepoint \eqn{p}-values computed from
+the same summary-statistic moment reconstruction.
 }

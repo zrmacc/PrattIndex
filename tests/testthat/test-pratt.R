@@ -1,5 +1,5 @@
 # ------------------------------------------------------------------------------
-# PrattIndex, PrattTest, ScoreTest
+# PrattIndex, PrattTest, PrattIFTest, PrattTestSS
 # ------------------------------------------------------------------------------
 
 local_edition(2)
@@ -32,7 +32,7 @@ test_that("PrattTest returns data.frame with expected columns", {
   expect_gt(min(out$se), 0)
 })
 
-test_that("PrattTest matches PrattIFTest", {
+test_that("PrattTest matches PrattIFTest default", {
   set.seed(23)
   df <- GenData(n = 1000, beta_g = 0.2, beta_e = 0.3, beta_h = 0.1, var_resid = 1)
   out <- PrattTest(df$y, df$g, df$e)
@@ -40,6 +40,18 @@ test_that("PrattTest matches PrattIFTest", {
   expect_equal(out, out_if)
 })
 
+test_that("PrattTest(method='Saddle') updates all p-values and preserves Wald summaries", {
+  set.seed(24)
+  df <- GenData(n = 900, beta_h = 0, var_resid = 1)
+  wald <- PrattTest(df$y, df$g, df$e, method = "Wald")
+  sadd <- PrattTest(df$y, df$g, df$e, method = "Saddle")
+  expect_equal(as.character(sadd$method), rep("Saddle", 3L))
+  expect_equal(wald$kappa, sadd$kappa)
+  expect_equal(wald$se, sadd$se)
+  expect_equal(wald$chisq, sadd$chisq)
+  expect_true(all(is.finite(sadd$pval)))
+  expect_true(all(sadd$pval >= 0 & sadd$pval <= 1))
+})
 test_that("PrattTest under null gives kappa_H near zero", {
   set.seed(3)
   df <- GenData(n = 2000, beta_g = 0.05, beta_e = 0.1, beta_h = 0, var_resid = 1)
@@ -135,6 +147,125 @@ test_that("PrattTestSS maf vs (mu_g, var_g) inputs are numerically equivalent", 
   expect_equal(out_maf, out_mom)
 })
 
+test_that("PrattTestSS Saddle aligns with PrattTest Saddle under GenData at large N", {
+  set.seed(61)
+  n <- 4000
+  df <- GenData(n = n, beta_g = 0.09, beta_e = -0.04, beta_h = 0, var_resid = 1)
+  pi_fit <- PrattIndex(df$y, df$g, df$e)
+  ind <- PrattTest(df$y, df$g, df$e, method = "Saddle")
+  bg <- unname(pi_fit$beta[1, 1])
+  be <- unname(pi_fit$beta[2, 1])
+  bh <- unname(pi_fit$beta[3, 1])
+  out_ss <- PrattTestSS(
+    n = nrow(df),
+    bg = bg,
+    be = be,
+    bh = bh,
+    var_y = as.numeric(pi_fit$var_y),
+    mu_g = mean(df$g),
+    var_g = stats::var(df$g),
+    mean_e = mean(df$e),
+    var_e = stats::var(df$e),
+    method = "Saddle"
+  )
+  p_ind <- ind$pval[ind$term == "H"]
+  p_ss <- out_ss$pval[out_ss$term == "H"]
+  expect_lt(abs(as.numeric(p_ind) - as.numeric(p_ss)), 0.035)
+})
+
+test_that("PrattTestSS Saddle updates all p-values and preserves Wald summaries", {
+  wald <- PrattTestSS(
+    n = 1000,
+    bg = 0.1,
+    be = 0.2,
+    bh = 0.05,
+    var_y = 2,
+    maf = 0.3,
+    mean_e = 0,
+    var_e = 1,
+    method = "Wald"
+  )
+  sadd <- PrattTestSS(
+    n = 1000,
+    bg = 0.1,
+    be = 0.2,
+    bh = 0.05,
+    var_y = 2,
+    maf = 0.3,
+    mean_e = 0,
+    var_e = 1,
+    method = "Saddle"
+  )
+
+  expect_equal(as.character(sadd$method), rep("Saddle", 3L))
+  expect_equal(wald$kappa, sadd$kappa)
+  expect_equal(wald$se, sadd$se)
+  expect_equal(wald$chisq, sadd$chisq)
+  expect_true(all(is.finite(sadd$pval)))
+  expect_true(all(sadd$pval >= 0 & sadd$pval <= 1))
+})
+
+test_that("PrattTestSS generic saddlepoint matches existing H-row helper", {
+  n <- 4000
+  ss <- getFromNamespace(".PrattSSMomentsIndep", ns = "PrattIndex")(
+    n = n,
+    bg = 0.09,
+    be = -0.04,
+    bh = 0.001,
+    var_y = 2,
+    mu_g = 0.5,
+    sigma_gg = 0.375,
+    mean_e = 3,
+    var_e = 1
+  )
+
+  sad_h <- getFromNamespace(".PrattSaddleH", ns = "PrattIndex")(ss$saddle_stub)
+  sad_generic <- getFromNamespace(".PrattSaddleQuadratic", ns = "PrattIndex")(
+    results = ss$saddle_stub,
+    row_index = 3L
+  )
+
+  expect_equal(sad_generic$pval, sad_h$pval, tolerance = 1e-8)
+  expect_equal(sad_generic$p_upper, sad_h$p_upper, tolerance = 1e-8)
+})
+
+test_that("PrattTestSS Saddle agrees with Wald in row-wise large-N linear regimes", {
+  n <- 1e8
+  beta_cases <- list(
+    c(bg = 2e-4, be = 0.2, bh = 0.05),
+    c(bg = 0.1, be = 2e-4, bh = 0.05),
+    c(bg = 0.1, be = 0.2, bh = 2e-4)
+  )
+
+  for (row_index in seq_along(beta_cases)) {
+    beta_case <- beta_cases[[row_index]]
+    wald <- PrattTestSS(
+      n = n,
+      bg = beta_case["bg"],
+      be = beta_case["be"],
+      bh = beta_case["bh"],
+      var_y = 2,
+      maf = 0.25,
+      mean_e = 3,
+      var_e = 1,
+      method = "Wald"
+    )
+    sadd <- PrattTestSS(
+      n = n,
+      bg = beta_case["bg"],
+      be = beta_case["be"],
+      bh = beta_case["bh"],
+      var_y = 2,
+      maf = 0.25,
+      mean_e = 3,
+      var_e = 1,
+      method = "Saddle"
+    )
+
+    expect_lt(abs(wald$pval[row_index] - sadd$pval[row_index]), 0.01)
+  }
+})
+
 # ------------------------------------------------------------------------------
 # PrattIFTest
 # ------------------------------------------------------------------------------
@@ -149,6 +280,67 @@ test_that("PrattIFTest returns three rows (G, E, H)", {
   expect_gt(min(out$se), 0)
   expect_gte(min(out$pval), 0)
   expect_lte(max(out$pval), 1)
+})
+
+test_that("PrattIFTest Saddle updates all rows and preserves Wald summaries", {
+  set.seed(62)
+  df <- GenData(n = 1200, beta_g = 0.08, beta_e = 0.12, beta_h = 0.03, var_resid = 1)
+  wald <- PrattIFTest(df$y, df$g, df$e, method = "Wald")
+  sadd <- PrattIFTest(df$y, df$g, df$e, method = "Saddle")
+
+  expect_equal(as.character(sadd$method), rep("Saddle", 3L))
+  expect_equal(wald$kappa, sadd$kappa)
+  expect_equal(wald$se, sadd$se)
+  expect_equal(wald$chisq, sadd$chisq)
+  expect_true(all(is.finite(sadd$pval)))
+  expect_true(all(sadd$pval >= 0 & sadd$pval <= 1))
+})
+
+test_that("PrattIFTest generic saddlepoint matches existing H-row helper", {
+  set.seed(63)
+  df <- GenData(n = 4000, beta_g = 0.09, beta_e = -0.04, beta_h = 0, var_resid = 1)
+  pi_fit <- PrattIndex(df$y, df$g, df$e)
+  sadd <- PrattIFTest(df$y, df$g, df$e, method = "Saddle")
+  sad_h <- getFromNamespace(".PrattSaddleH", ns = "PrattIndex")(pi_fit)
+
+  expect_equal(sadd$pval[sadd$term == "H"], sad_h$pval, tolerance = 1e-8)
+})
+
+test_that("PrattIFTest and PrattTestSS Saddle agree for large independent samples", {
+  set.seed(64)
+  df <- GenData(n = 12000, beta_g = 0.06, beta_e = 0.08, beta_h = 0.01, var_resid = 1)
+  pi_fit <- PrattIndex(df$y, df$g, df$e)
+  ind <- PrattIFTest(df$y, df$g, df$e, method = "Saddle")
+  ss <- PrattTestSS(
+    n = nrow(df),
+    bg = unname(pi_fit$beta[1, 1]),
+    be = unname(pi_fit$beta[2, 1]),
+    bh = unname(pi_fit$beta[3, 1]),
+    var_y = as.numeric(pi_fit$var_y),
+    mu_g = mean(df$g),
+    var_g = stats::var(df$g),
+    mean_e = mean(df$e),
+    var_e = stats::var(df$e),
+    method = "Saddle"
+  )
+
+  expect_equal(ind$pval, ss$pval, tolerance = 0.12)
+})
+
+test_that("PrattIFTest Saddle does not require G and E independence", {
+  set.seed(65)
+  n <- 2000
+  g <- stats::rbinom(n = n, size = 2, prob = 0.3)
+  e <- 0.5 * as.numeric(scale(g)) + stats::rnorm(n = n)
+  h <- g * e
+  y <- 0.1 * g + 0.2 * e + 0.05 * h + stats::rnorm(n = n)
+  pi_fit <- PrattIndex(y = y, g = g, e = e)
+  out <- PrattIFTest(y = y, g = g, e = e, method = "Saddle")
+
+  expect_gt(abs(pi_fit$cov_xx[1, 2]), 0.05)
+  expect_equal(as.character(out$method), rep("Saddle", 3L))
+  expect_true(all(is.finite(out$pval)))
+  expect_true(all(out$pval >= 0 & out$pval <= 1))
 })
 
 test_that("PrattTestSS kappa matches PrattIndex from same data", {

@@ -4,19 +4,27 @@
 \alias{PrattTest}
 \title{Pratt Test}
 \usage{
-PrattTest(y, g, e)
+PrattTest(y, g, e, method = c("Wald", "Saddle"))
 }
 \arguments{
-\item{y}{Phenotype.}
+\item{y}{Phenotype (length \eqn{n} numeric vector).}
 
-\item{g}{Genotype.}
+\item{g}{Genotype (length \eqn{n} numeric vector).}
 
-\item{e}{Environment.}
+\item{e}{Environment (length \eqn{n} numeric vector).}
+
+\item{method}{Either \dQuote{Wald} (default IF chi-square tests for all rows)
+or \dQuote{Saddle} (replace all row \eqn{p}-values by saddlepoint
+\eqn{p}-values).}
 }
 \value{
-Data.frame of results.
+Data frame with columns \code{term}, \code{method}, \code{kappa},
+\code{se}, \code{chisq}, and \code{pval}.
 }
 \description{
-Performs Wald tests for the Pratt indices of G, E, and H = G*E using the
-influence-function-based variance estimator.
+Performs tests for the Pratt indices of \eqn{G}, \eqn{E}, and \eqn{H = G\cdot E}.
+With \code{method = "Wald"}, all rows use influence-function Wald
+chi-square tests. With \code{method = "Saddle"}, all rows keep the same
+\code{kappa}, \code{se}, and \code{chisq} columns, but replace \code{pval}
+with row-specific Lugannani--Rice saddlepoint \eqn{p}-values.
 }
