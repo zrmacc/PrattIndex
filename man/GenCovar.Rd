@@ -14,7 +14,8 @@ GenCovar(
   type_e = "normal",
   type_g = "binom",
   var_e = 1,
-  var_g = NULL
+  var_g = NULL,
+  standardize_g = FALSE
 )
 }
 \arguments{
@@ -37,6 +38,9 @@ GenCovar(
 \item{var_e}{Variance of E, if type_e = "normal".}
 
 \item{var_g}{Variance of G, if type_g = "normal".}
+
+\item{standardize_g}{If \code{TRUE} and \code{type_g = "binom"}, scale \eqn{G}
+to population mean 0 and variance 1 using \code{maf} (additive coding).}
 }
 \value{
 n x 3 covariate matrix.

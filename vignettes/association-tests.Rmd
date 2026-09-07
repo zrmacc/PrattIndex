@@ -1,0 +1,208 @@
+---
+title: "Association tests in PrattIndex"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Association tests in PrattIndex}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+## Estimand and model
+
+`PrattIndex` studies the linear model
+
+\[
+Y = \beta_0 + \beta_G G + \beta_E E + \beta_H H + \varepsilon,
+\qquad H = GE.
+\]
+
+Let `X = (G, E, H)`. The Pratt contribution of row `j` is
+
+\[
+\kappa_j = \frac{\beta_j\operatorname{Cov}(Y,X_j)}{
+\operatorname{Var}(Y)}.
+\]
+
+Under the fitted linear model, the three components sum to the fraction of
+phenotype variance explained by `G`, `E`, and `H` jointly. A component can be
+negative when correlated predictors allocate explained variation in opposite
+directions.
+
+The main target for gene-by-environment work is `kappa_H`. Its null is composite:
+
+\[
+\kappa_H = 0
+\quad\Longleftrightarrow\quad
+\beta_H = 0 \text{ or } \operatorname{Cov}(Y,H) = 0.
+\]
+
+Thus a Pratt interaction test is not interchangeable with the ordinary OLS
+Wald test of `beta_H = 0`. The latter asks whether the interaction slope is zero;
+the former asks whether the interaction has zero Pratt contribution. In ordinary
+nondegenerate settings, testing near the `beta_H = 0` branch is the intended GxE
+use. At cancellation points, a nonzero interaction slope can have zero Pratt
+contribution.
+
+## Public association-test API
+
+| Function | Inputs | Rows | Inference | Recommended role |
+|---|---|---:|---|---|
+| `PrattTest()` | Individual `y`, `g`, `e` | G, E, H | IF Wald, saddle, or both | Headline individual-level API |
+| `PrattIFTest()` | Individual `y`, `g`, `e` | G, E, H | Same as `PrattTest()` | Historical explicit name |
+| `PrattTestSS()` | Joint slopes and moments | G, E, H | Delta Wald, saddle, or both | Summary-statistic analysis under `G` independent of `E` |
+| `SecPrattTest()` | Individual `y`, `g`, `e` | H only | Two-eigenvalue Davies mixture | Strict-global-null diagnostic; not the default GxE test |
+
+`PrattIndex()` is the lower-level estimator. It returns fitted slopes, predictor
+covariance matrices, residual and phenotype variance, Pratt components, and
+several variance ingredients, but does not itself return association p-values.
+
+### Individual-level Wald test
+
+```{r individual-example}
+library(PrattIndex)
+
+set.seed(101)
+dat <- GenData(
+  n = 2000,
+  beta_g = 0.15,
+  beta_e = 0.20,
+  beta_h = 0.05,
+  var_resid = 1
+)
+
+wald <- PrattTest(dat$y, dat$g, dat$e, method = "Wald")
+wald
+```
+
+The estimator uses sample covariances and the OLS fit of
+`y ~ 1 + g + e + g:e`. `PrattInfluenceCpp()` computes the plug-in empirical
+influence function for each component. If `psi_ij` is observation `i`'s value
+for row `j`, the reported variance is
+
+\[
+\widehat{\operatorname{Var}}(\hat\kappa_j)
+= N^{-2}\sum_i \psi_{ij}^2.
+\]
+
+The output columns are:
+
+- `term`: G, E, or H.
+- `kappa`: estimated Pratt contribution.
+- `se`: influence-function standard error.
+- `chisq`: `(kappa / se)^2`, retained as the Wald reference statistic.
+- `pval`: upper tail of a chi-square distribution with one degree of freedom.
+- `log10pval`: base-10 logarithm of `pval` (negative for p-values below one).
+
+Wald is the default because completed calibration experiments show good behavior
+in most nondegenerate cells. It can be conservative when the first-order term of
+the Pratt estimator nearly vanishes.
+
+### Individual-level saddlepoint p-values
+
+```{r both-example}
+both <- PrattTest(dat$y, dat$g, dat$e, method = "Both")
+both
+```
+
+Under the row-specific coefficient-zero null, the saddlepoint implementation
+represents the fitted Pratt component as a linear-plus-quadratic form in an
+asymptotic Gaussian coefficient error. It evaluates the closed-form cumulant
+generating function and uses the Lugannani--Rice approximation, with a Gaussian
+fallback near the center.
+
+With `method = "Saddle"`, only `pval` and `log10pval` are replaced; `kappa`,
+`se`, and `chisq` remain the Wald/IF summaries. With `method = "Both"`, the Wald
+values stay in `pval` and the additional columns `pval_saddle` and
+`log10pval_saddle` contain the saddlepoint result.
+
+The saddlepoint was developed for near-degenerate H-row cells. Simulation work
+shows improvement in the severe cancellation case but mild conservatism in many
+regular cells, so it is an opt-in method. It targets the `beta_j = 0` branch of
+the composite `kappa_j = 0` null; do not assume calibration on the separate
+`Cov(Y,X_j) = 0` branch without further study.
+
+### Summary-statistic tests
+
+`PrattTestSS()` requires coefficients from the *joint* model containing G, E,
+and H. Marginal GWAS coefficients are not valid inputs.
+
+```{r summary-example}
+fit <- lm(y ~ g + e + I(g * e), data = dat)
+
+summary_test <- PrattTestSS(
+  n = nrow(dat),
+  bg = unname(coef(fit)["g"]),
+  be = unname(coef(fit)["e"]),
+  bh = unname(coef(fit)["I(g * e)"]),
+  var_y = var(dat$y),
+  mu_g = mean(dat$g),
+  var_g = var(dat$g),
+  mean_e = mean(dat$e),
+  var_e = var(dat$e),
+  method = "Both"
+)
+summary_test
+```
+
+Instead of `mu_g` and `var_g`, callers may supply MAF for an unstandardized
+Hardy--Weinberg additive dosage: the function uses `E(G) = 2 MAF` and
+`Var(G) = 2 MAF (1 - MAF)`.
+
+The function reconstructs `Cov(G,E,H)` under `G` independent of `E`, computes
+the same Pratt formula, and obtains a coefficient-based delta-method SE with the
+supplied moments treated as fixed plug-ins. This is not the full empirical
+influence-function variance, and it is invalid when gene--environment
+correlation is material. Supply moments on the same G/E scales used to estimate
+the joint coefficients. In particular, do not supply a raw-dosage MAF together
+with coefficients fitted to standardized G.
+
+The `method` choices and output-column conventions match `PrattTest()`.
+
+### Second-order strict-null test
+
+`SecPrattTest()` evaluates `N * kappa_H` against a two-eigenvalue indefinite
+quadratic-form distribution using `CompQuadForm::davies()`. Its reference law is
+derived under the strict global null `beta_G = beta_E = beta_H = 0`. It is useful
+for checking the zero-linear-term boundary and the saddlepoint derivation, but it
+should not be used as the primary interaction test when G or E has a main effect.
+
+## GWAS workflow requirements
+
+The current API analyzes one variant/exposure triplet at a time and fits OLS to
+a quantitative phenotype. It does not accept a covariate matrix, relatedness
+model, or missing values. For a covariate-adjusted scan, all variables entering
+the interaction analysis must be processed consistently; a residualization
+workflow has not yet been formally validated in this package.
+
+Before calling a test:
+
+1. Keep `y`, `g`, and `e` aligned and complete.
+2. Decide and record the coding/centering of G and E. Since `H = G * E`, changing
+   origins redistributes main and interaction contributions.
+3. Use the same scales for fitted coefficients and supplied summary moments.
+4. Check that the joint design has variation and is not collinear.
+5. For genome-wide output, retain log-scale saddle p-values to avoid numerical
+   underflow.
+
+Binary phenotypes can be generated by `GenData(type_y = "binary")`, but no
+binary-outcome association model is implemented. Passing a binary response to
+the current functions fits a linear-probability model; it is not logistic or
+probit regression.
+
+## Choosing a test
+
+- Use `PrattTest(..., method = "Wald")` for the maintained individual-level
+  default.
+- Use `method = "Both"` when investigating a near-cancellation cell or comparing
+  calibration; report which p-value is primary before looking at results.
+- Use `PrattTestSS()` only with joint-model slopes, compatible moments, and a
+  defensible `G`--`E` independence assumption.
+- Use the ordinary OLS `beta_H` Wald test when the scientific null is specifically
+  no interaction slope. Use the Pratt test when the target is interaction
+  contribution to explained variance.
+- Keep `SecPrattTest()` as a strict-null diagnostic.
+

@@ -6,6 +6,29 @@
 #' @return List of results.
 #' @export 
 PrattIndex <- function(y, g, e) {
+
+  inputs <- list(y = y, g = g, e = e)
+  is_numeric_vector <- vapply(
+    inputs,
+    function(x) is.numeric(x) && is.atomic(x) && is.null(dim(x)),
+    logical(1)
+  )
+  if (!all(is_numeric_vector)) {
+    stop("y, g, and e must be numeric vectors.", call. = FALSE)
+  }
+  input_lengths <- vapply(inputs, length, integer(1))
+  if (length(unique(input_lengths)) != 1L) {
+    stop("y, g, and e must have the same length.", call. = FALSE)
+  }
+  if (input_lengths[[1L]] <= 4L) {
+    stop("At least five observations are required for the joint model.", call. = FALSE)
+  }
+  if (any(!vapply(inputs, function(x) all(is.finite(x)), logical(1)))) {
+    stop("y, g, and e must contain only finite, non-missing values.", call. = FALSE)
+  }
+  if (stats::var(y) <= 0) {
+    stop("y must have positive sample variance.", call. = FALSE)
+  }
   
   # Calculate in C++.
   results <- PrattIndexCpp(y = y, g = g, e = e)
@@ -39,13 +62,15 @@ PrattIndex <- function(y, g, e) {
 #' @param y Phenotype (length \eqn{n} numeric vector).
 #' @param g Genotype (length \eqn{n} numeric vector).
 #' @param e Environment (length \eqn{n} numeric vector).
-#' @param method Either \dQuote{Wald} (default IF chi-square tests for all rows)
-#'   or \dQuote{Saddle} (replace all row \eqn{p}-values by saddlepoint
-#'   \eqn{p}-values).
+#' @param method Either \dQuote{Wald} (default IF chi-square tests for all rows),
+#'   \dQuote{Saddle} (saddlepoint \eqn{p}-values), or \dQuote{Both} (Wald in
+#'   \code{pval} plus \code{pval_saddle} / \code{log10pval_saddle}).
 #' @return Data frame with columns \code{term}, \code{method}, \code{kappa},
-#'   \code{se}, \code{chisq}, and \code{pval}.
+#'   \code{se}, \code{chisq}, \code{pval}, and \code{log10pval}. With
+#'   \code{method = "Both"}, the result also contains \code{pval_saddle} and
+#'   \code{log10pval_saddle}; \code{pval} remains the Wald p-value.
 #' @export
-PrattTest <- function(y, g, e, method = c("Wald", "Saddle")) {
+PrattTest <- function(y, g, e, method = c("Wald", "Saddle", "Both")) {
   method <- match.arg(method)
   return(PrattIFTest(y = y, g = g, e = e, method = method))
 }
@@ -580,12 +605,13 @@ SecPrattTest <- function(y, g, e) {
 #' @param g (n x 1) numeric vector. Genotype.
 #' @param e (n x 1) numeric vector. Environment.
 #' @param method Either \dQuote{Wald} (default; chi-square Wald via the
-#'   IF SE) or \dQuote{Saddle} (Lugannani--Rice saddlepoint applied to
-#'   all rows).
+#'   IF SE), \dQuote{Saddle} (Lugannani--Rice saddlepoint applied to all rows),
+#'   or \dQuote{Both} (Wald in \code{pval}; saddlepoint in \code{pval_saddle}).
 #' @return Data.frame of results with columns \code{term}, \code{method},
-#'   \code{kappa}, \code{se}, \code{chisq}, \code{pval}, and \code{log10pval}.
+#'   \code{kappa}, \code{se}, \code{chisq}, \code{pval}, \code{log10pval}, and
+#'   (when \code{method = "Both"}) \code{pval_saddle}, \code{log10pval_saddle}.
 #' @export
-PrattIFTest <- function(y, g, e, method = c("Wald", "Saddle")) {
+PrattIFTest <- function(y, g, e, method = c("Wald", "Saddle", "Both")) {
   method <- match.arg(method)
 
   # Pratt components.
@@ -616,18 +642,29 @@ PrattIFTest <- function(y, g, e, method = c("Wald", "Saddle")) {
   out$pval[bad] <- NA_real_
   out$log10pval[bad] <- NA_real_
 
-  if (method == "Saddle") {
+  if (method == "Both") {
+    out$pval_saddle <- NA_real_
+    out$log10pval_saddle <- NA_real_
+  }
+
+  if (method %in% c("Saddle", "Both")) {
     for (row_index in seq_len(nrow(out))) {
       saddle <- .PrattSaddleQuadratic(
         results = results,
         row_index = row_index
       )
-      out$method[row_index] <- "Saddle"
-      out$pval[row_index] <- saddle$pval
-      out$log10pval[row_index] <- saddle$log10pval
+      if (method == "Saddle") {
+        out$method[row_index] <- "Saddle"
+        out$pval[row_index] <- saddle$pval
+        out$log10pval[row_index] <- saddle$log10pval
+      } else {
+        out$pval_saddle[row_index] <- saddle$pval
+        out$log10pval_saddle[row_index] <- saddle$log10pval
+      }
     }
     # chisq column is preserved as the IF Wald reference; pval comes from
-    # the saddlepoint. Decoupling kappa/SE from pval is intentional.
+    # the saddlepoint when method = "Saddle". Decoupling kappa/SE from pval
+    # is intentional.
   }
 
   return(out)
@@ -653,6 +690,10 @@ PrattIFTest <- function(y, g, e, method = c("Wald", "Saddle")) {
     if (!is.null(mu_g) || !is.null(var_g)) {
       stop("Provide either maf, or mu_g and var_g (not both).")
     }
+    if (length(maf) != 1L || !is.numeric(maf) || !is.finite(maf) ||
+        maf <= 0 || maf >= 1) {
+      stop("maf must be one finite number strictly between 0 and 1.")
+    }
     mu_g_out <- 2 * maf
     var_g_out <- 2 * maf * (1 - maf)
     return(list(mu_g = mu_g_out, var_g = var_g_out))
@@ -660,6 +701,14 @@ PrattIFTest <- function(y, g, e, method = c("Wald", "Saddle")) {
 
   if (is.null(mu_g) || is.null(var_g)) {
     stop("Must provide either maf, or both mu_g and var_g.")
+  }
+
+  if (length(mu_g) != 1L || !is.numeric(mu_g) || !is.finite(mu_g)) {
+    stop("mu_g must be one finite number.")
+  }
+  if (length(var_g) != 1L || !is.numeric(var_g) || !is.finite(var_g) ||
+      var_g <= 0) {
+    stop("var_g must be one finite positive number.")
   }
 
   return(list(mu_g = mu_g, var_g = var_g))
@@ -685,6 +734,29 @@ PrattIFTest <- function(y, g, e, method = c("Wald", "Saddle")) {
 #' @keywords internal
 .PrattSSMomentsIndep <- function(n, bg, be, bh, var_y, mu_g, sigma_gg, mean_e, var_e) {
 
+  scalar_input_list <- list(
+    n = n, bg = bg, be = be, bh = bh, var_y = var_y,
+    mu_g = mu_g, sigma_gg = sigma_gg, mean_e = mean_e, var_e = var_e
+  )
+  valid_scalars <- vapply(
+    scalar_input_list,
+    function(x) is.numeric(x) && length(x) == 1L,
+    logical(1)
+  )
+  if (!all(valid_scalars)) {
+    stop("All summary-statistic inputs must be numeric scalars.", call. = FALSE)
+  }
+  scalar_inputs <- unlist(scalar_input_list, use.names = TRUE)
+  if (any(!is.finite(scalar_inputs))) {
+    stop("All summary-statistic inputs must be finite.", call. = FALSE)
+  }
+  if (length(n) != 1L || n <= 4 || n != floor(n)) {
+    stop("n must be an integer greater than 4.", call. = FALSE)
+  }
+  if (var_y <= 0 || sigma_gg <= 0 || var_e <= 0) {
+    stop("var_y, the genotype variance, and var_e must be positive.", call. = FALSE)
+  }
+
   sigma_ge <- 0
   sigma_ee <- var_e
   mu_e_val <- mean_e
@@ -704,8 +776,15 @@ PrattIFTest <- function(y, g, e, method = c("Wald", "Saddle")) {
   # Pratt indices κ_j = β_j * cov(Y,X_j) / var(Y)
   kappa_vals <- (beta_vec * cov_yx) / var_y
 
-  var_resid <- var_y - as.numeric(t(beta_vec) %*% sigma_xx %*% beta_vec)
-  var_resid <- max(0, var_resid)
+  explained_var <- as.numeric(t(beta_vec) %*% sigma_xx %*% beta_vec)
+  var_resid <- var_y - explained_var
+  variance_tol <- sqrt(.Machine$double.eps) * max(1, var_y, explained_var)
+  if (var_resid <= variance_tol) {
+    stop(
+      "The supplied coefficients and predictor moments imply non-positive residual variance.",
+      call. = FALSE
+    )
+  }
 
   sigma_xx_inv <- solve(sigma_xx)
   var_beta_mat <- (var_resid / n) * sigma_xx_inv
@@ -766,12 +845,13 @@ PrattIFTest <- function(y, g, e, method = c("Wald", "Saddle")) {
 #'   Provide either \code{maf} or \code{mu_g} and \code{var_g}.
 #' @param mean_e Marginal mean of E.
 #' @param var_e Marginal variance of E.
-#' @param method Either \dQuote{Wald} or \dQuote{Saddle}; saddlepoint
-#'   inference replaces the \eqn{p}-value for all three rows while retaining
-#'   Wald \code{kappa}, \code{se}, and \code{chisq} summaries.
+#' @param method Either \dQuote{Wald}, \dQuote{Saddle}, or \dQuote{Both}
+#'   (Wald in \code{pval}; saddlepoint in \code{pval_saddle} when \code{Both}).
 #'
 #' @return Data.frame with \code{term} (G, E, H), \code{method}, \code{kappa}, \code{se},
-#'   \code{chisq}, \code{pval}, and \code{log10pval}.
+#'   \code{chisq}, \code{pval}, and \code{log10pval}. With
+#'   \code{method = "Both"}, the result also contains \code{pval_saddle} and
+#'   \code{log10pval_saddle}; \code{pval} remains the Wald p-value.
 #' @export
 PrattTestSS <- function(
     n,
@@ -784,7 +864,7 @@ PrattTestSS <- function(
     var_g = NULL,
     mean_e,
     var_e,
-    method = c("Wald", "Saddle")
+    method = c("Wald", "Saddle", "Both")
 ) {
 
   # 1. Inference mode: Wald chi-square everywhere vs row-specific saddlepoint p-values.
@@ -827,19 +907,28 @@ PrattTestSS <- function(
   out$pval[bad] <- NA_real_
   out$log10pval[bad] <- NA_real_
 
+  if (method == "Both") {
+    out$pval_saddle <- NA_real_
+    out$log10pval_saddle <- NA_real_
+  }
+
   # 6. Optional all-row saddlepoint p-values (kappa, SE, and chisq unchanged).
-  if (method == "Saddle") {
+  if (method %in% c("Saddle", "Both")) {
     for (row_index in seq_len(nrow(out))) {
       sad <- .PrattSaddleQuadratic(
         results = ss$saddle_stub,
         row_index = row_index
       )
-      out$method[row_index] <- "Saddle"
-      out$pval[row_index] <- sad$pval
-      out$log10pval[row_index] <- sad$log10pval
+      if (method == "Saddle") {
+        out$method[row_index] <- "Saddle"
+        out$pval[row_index] <- sad$pval
+        out$log10pval[row_index] <- sad$log10pval
+      } else {
+        out$pval_saddle[row_index] <- sad$pval
+        out$log10pval_saddle[row_index] <- sad$log10pval
+      }
     }
   }
 
   return(out)
 }
-

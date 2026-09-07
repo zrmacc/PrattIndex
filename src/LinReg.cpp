@@ -10,8 +10,26 @@
 SEXP FitOLS(const arma::colvec& y, const arma::mat& X) {
   const arma::uword n = y.n_elem;
   const arma::uword p = X.n_cols;
+  if (X.n_rows != n) {
+    Rcpp::stop("Response and design matrix must have the same number of rows.");
+  }
+  if (n <= p) {
+    Rcpp::stop("OLS requires more observations than fitted coefficients.");
+  }
+  if (!X.is_finite() || !y.is_finite()) {
+    Rcpp::stop("OLS inputs must contain only finite values.");
+  }
   const arma::mat A = X.t() * X;
-  const arma::vec beta = arma::solve(A, X.t() * y, arma::solve_opts::likely_sympd);
+  arma::vec beta;
+  const bool solved = arma::solve(
+    beta,
+    A,
+    X.t() * y,
+    arma::solve_opts::likely_sympd + arma::solve_opts::no_approx
+  );
+  if (!solved) {
+    Rcpp::stop("OLS design matrix is rank deficient or numerically singular.");
+  }
   const arma::vec eps = y - X * beta;
   const double resid_var = arma::as_scalar(eps.t() * eps / double(n - p));
   arma::mat Ainv;
@@ -22,4 +40,3 @@ SEXP FitOLS(const arma::colvec& y, const arma::mat& X) {
     Rcpp::Named("var_beta") = resid_var * Ainv
   );
 }
-

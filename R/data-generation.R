@@ -101,6 +101,8 @@
 #' @param type_g Either "binom" or "normal".
 #' @param var_e Variance of E, if type_e = "normal".
 #' @param var_g Variance of G, if type_g = "normal".
+#' @param standardize_g If \code{TRUE} and \code{type_g = "binom"}, scale \eqn{G}
+#'   to population mean 0 and variance 1 using \code{maf} (additive coding).
 #' @return n x 3 covariate matrix.
 GenCovar <- function(
     n, 
@@ -112,7 +114,8 @@ GenCovar <- function(
     type_e = "normal",
     type_g = "binom",
     var_e = 1,
-    var_g = NULL
+    var_g = NULL,
+    standardize_g = FALSE
 ) {
   
   # Genotype.
@@ -123,6 +126,18 @@ GenCovar <- function(
     type_g = type_g,
     var_g = var_g
   )
+
+  if (isTRUE(standardize_g)) {
+    if (type_g != "binom") {
+      stop("standardize_g is only supported when type_g = 'binom'.")
+    }
+    mu_g_pop <- 2 * maf
+    var_g_pop <- 2 * maf * (1 - maf)
+    if (var_g_pop <= 0) {
+      stop("Population variance of G must be positive for standardize_g.")
+    }
+    g <- (g - mu_g_pop) / sqrt(var_g_pop)
+  }
   
   # Environment.
   e <- .GenEnv(
@@ -235,6 +250,8 @@ GenPheno <- function(
 #'   phenotypes, this refers to the proportion of latent variation explained.
 #' @param var_g Variance of G, if type_g = "normal".
 #' @param var_resid Residual variance. Set to null to specify `var_exp` instead.
+#' @param standardize_g If \code{TRUE} and \code{type_g = "binom"}, scale \eqn{G}
+#'   to population mean 0 and variance 1 using \code{maf}; \eqn{E} is not scaled.
 #' @param beta_0 Intercept in the linear (latent) predictor. Defaults to 0.
 #' @export
 GenData <- function(
@@ -254,6 +271,7 @@ GenData <- function(
     var_exp = 0.25,
     var_g = NULL,
     var_resid = NULL,
+    standardize_g = FALSE,
     beta_0 = 0
 ) {
 
@@ -268,7 +286,8 @@ GenData <- function(
     type_e = type_e,
     type_g = type_g,
     var_e = var_e,
-    var_g = var_g
+    var_g = var_g,
+    standardize_g = standardize_g
   )
 
   # Phenotype.

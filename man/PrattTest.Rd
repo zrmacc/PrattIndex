@@ -4,7 +4,7 @@
 \alias{PrattTest}
 \title{Pratt Test}
 \usage{
-PrattTest(y, g, e, method = c("Wald", "Saddle"))
+PrattTest(y, g, e, method = c("Wald", "Saddle", "Both"))
 }
 \arguments{
 \item{y}{Phenotype (length \eqn{n} numeric vector).}
@@ -13,13 +13,15 @@ PrattTest(y, g, e, method = c("Wald", "Saddle"))
 
 \item{e}{Environment (length \eqn{n} numeric vector).}
 
-\item{method}{Either \dQuote{Wald} (default IF chi-square tests for all rows)
-or \dQuote{Saddle} (replace all row \eqn{p}-values by saddlepoint
-\eqn{p}-values).}
+\item{method}{Either \dQuote{Wald} (default IF chi-square tests for all rows),
+\dQuote{Saddle} (saddlepoint \eqn{p}-values), or \dQuote{Both} (Wald in
+\code{pval} plus \code{pval_saddle} / \code{log10pval_saddle}).}
 }
 \value{
 Data frame with columns \code{term}, \code{method}, \code{kappa},
-\code{se}, \code{chisq}, and \code{pval}.
+\code{se}, \code{chisq}, \code{pval}, and \code{log10pval}. With
+\code{method = "Both"}, the result also contains \code{pval_saddle} and
+\code{log10pval_saddle}; \code{pval} remains the Wald p-value.
 }
 \description{
 Performs tests for the Pratt indices of \eqn{G}, \eqn{E}, and \eqn{H = G\cdot E}.

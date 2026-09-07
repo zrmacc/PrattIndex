@@ -15,7 +15,7 @@ PrattTestSS(
   var_g = NULL,
   mean_e,
   var_e,
-  method = c("Wald", "Saddle")
+  method = c("Wald", "Saddle", "Both")
 )
 }
 \arguments{
@@ -42,13 +42,14 @@ Provide either \code{maf} or \code{mu_g} and \code{var_g}.}
 
 \item{var_e}{Marginal variance of E.}
 
-\item{method}{Either \dQuote{Wald} or \dQuote{Saddle}; saddlepoint
-inference replaces the \eqn{p}-value for all three rows while retaining
-Wald \code{kappa}, \code{se}, and \code{chisq} summaries.}
+\item{method}{Either \dQuote{Wald}, \dQuote{Saddle}, or \dQuote{Both}
+(Wald in \code{pval}; saddlepoint in \code{pval_saddle} when \code{Both}).}
 }
 \value{
 Data.frame with \code{term} (G, E, H), \code{method}, \code{kappa}, \code{se},
-\code{chisq}, \code{pval}, and \code{log10pval}.
+\code{chisq}, \code{pval}, and \code{log10pval}. With
+\code{method = "Both"}, the result also contains \code{pval_saddle} and
+\code{log10pval_saddle}; \code{pval} remains the Wald p-value.
 }
 \description{
 Assuming \eqn{G \perp E}, rebuilds covariance among \eqn{(G,E,H)},

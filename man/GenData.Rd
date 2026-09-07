@@ -21,6 +21,7 @@ GenData(
   var_exp = 0.25,
   var_g = NULL,
   var_resid = NULL,
+  standardize_g = FALSE,
   beta_0 = 0
 )
 }
@@ -58,6 +59,9 @@ phenotypes, this refers to the proportion of latent variation explained.}
 \item{var_g}{Variance of G, if type_g = "normal".}
 
 \item{var_resid}{Residual variance. Set to null to specify \code{var_exp} instead.}
+
+\item{standardize_g}{If \code{TRUE} and \code{type_g = "binom"}, scale \eqn{G}
+to population mean 0 and variance 1 using \code{maf}; \eqn{E} is not scaled.}
 
 \item{beta_0}{Intercept in the linear (latent) predictor. Defaults to 0.}
 }

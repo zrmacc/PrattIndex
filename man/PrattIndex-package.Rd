@@ -5,7 +5,7 @@
 \alias{PrattIndex-package}
 \title{PrattIndex: Inference on the Pratt Index}
 \description{
-Inference on the Pratt Index.
+Estimates Pratt indices for genetic, environmental, and gene-by-environment interaction terms in linear association models. Provides individual-level influence-function Wald tests, optional saddlepoint p-values, and summary-statistic tests under gene-environment independence.
 }
 \seealso{
 Useful links:

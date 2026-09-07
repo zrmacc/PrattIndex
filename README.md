@@ -1,7 +1,11 @@
 
 ## Description
 
-This package performs inference on the Pratt index.
+This package estimates and tests the Pratt contributions of genotype
+$G$, environment $E$, and their interaction $H = G \times E$ in a linear
+model. See the [association-test
+vignette](vignettes/association-tests.Rmd) for the estimand, complete
+test inventory, assumptions, output contract, and GWAS-use limitations.
 
 ## Installation
 
@@ -42,10 +46,11 @@ head(data)
 
 The function `PrattTest` estimates the Pratt indices for $G$, $E$, and
 $H = G \times E$, calculates standard errors using the empirical
-influence function, and computes 2-sided p-values against
+influence function, and computes two-sided p-values against
 $H_{0}: \kappa = 0$. By default these p-values use Wald tests. Set
-`method = "Saddle"` to calculate the p-values via the Lugannani–Rice
-saddlepoint approximation.
+`method = "Saddle"` to replace the p-values with Lugannani–Rice
+saddlepoint approximations, or `method = "Both"` to retain Wald p-values
+and append saddlepoint p-values in separate columns.
 
 ``` r
 # Run the Pratt index test for interaction.
@@ -67,15 +72,24 @@ In the output,
 
 - `kappa` is the estimated Pratt index and `se` its standard error.
 
-- `chisq = (kappa/se)^2` is the $\chi^2$ statistic, and `pval` the
-  corresponding 2-sided p-value.
+- `chisq = (kappa/se)^2` is the $\chi^2$ statistic, `pval` the
+  corresponding two-sided p-value, and `log10pval` its base-10
+  logarithm.
+
+The interaction Pratt null is composite because
+$\kappa_H = \beta_H\operatorname{Cov}(Y,H)/\operatorname{Var}(Y)$. It is
+not identical to the ordinary regression null $\beta_H = 0$ at
+covariance cancellation points. Wald is the maintained default;
+completed simulations show that saddlepoint inference improves the most
+severe near-degenerate cell but is not uniformly better calibrated in
+regular cells.
 
 ## Pratt test from summary statistics
 
 `PrattTestSS` performs tests of $H_{0}: \kappa = 0$ for the Pratt
 indices of $G$, $E$, and $H$ starting from summary statistics. By
-default it uses Wald tests; set `method = "Saddle"` to calculate the
-p-value via the saddlepoint approximation. The required inputs are:
+default it uses Wald tests; `method = "Saddle"` replaces their p-values
+and `method = "Both"` returns both versions. The required inputs are:
 
 1.  The joint-model coefficients $\hat{\beta}_G$, $\hat{\beta}_E$,
     $\hat{\beta}_H$.
@@ -151,3 +165,12 @@ show(result_ss_saddle)
 - Minor allele frequency can be provided in place of the mean and
   variance of $G$. If provided, the mean and variance are calculated as
   `mu_g <- 2 * maf` and `var_g <- 2 * maf * (1 - maf)`.
+
+- Coefficients must come from the joint model containing $G$, $E$, and
+  $G\times E$; marginal GWAS coefficients are not interchangeable.
+  Predictor moments must use the same coding and scaling as those
+  coefficients.
+
+- The installed inference model is OLS for a quantitative phenotype. The
+  data generator can create a binary phenotype, but the package does not
+  currently implement logistic or probit association inference.

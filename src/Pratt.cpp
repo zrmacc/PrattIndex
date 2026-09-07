@@ -16,9 +16,26 @@ struct OLSFit {
 OLSFit OLSCpp(const arma::mat& X, const arma::colvec& y) {
   const arma::uword n = X.n_rows;
   const arma::uword p = X.n_cols;
+  if (y.n_elem != n) {
+    Rcpp::stop("OLS response and design matrix must have the same number of rows.");
+  }
+  if (n <= p) {
+    Rcpp::stop("OLS requires more observations than fitted coefficients.");
+  }
+  if (!X.is_finite() || !y.is_finite()) {
+    Rcpp::stop("OLS inputs must contain only finite values.");
+  }
   const arma::mat XtX = X.t() * X;
-  const arma::colvec beta =
-    arma::solve(XtX, X.t() * y, arma::solve_opts::likely_sympd);
+  arma::colvec beta;
+  const bool solved = arma::solve(
+    beta,
+    XtX,
+    X.t() * y,
+    arma::solve_opts::likely_sympd + arma::solve_opts::no_approx
+  );
+  if (!solved) {
+    Rcpp::stop("OLS design matrix is rank deficient or numerically singular.");
+  }
   const arma::colvec resid = y - X * beta;
   const arma::uword df = n - p;
   const double var_resid = arma::as_scalar((resid.t() * resid) / double(df));
@@ -50,7 +67,13 @@ OLSFit OLSCpp(const arma::mat& X, const arma::colvec& y) {
 //'   * var_resid_null: Residual variance from the model the omits H.
 // [[Rcpp::export]]
 SEXP PrattIndexCpp(const arma::colvec& y, const arma::colvec& g, const arma::colvec& e) {
-  
+  if (g.n_elem != y.n_elem || e.n_elem != y.n_elem) {
+    Rcpp::stop("Input vectors y, g, and e must have the same length.");
+  }
+  if (!y.is_finite() || !g.is_finite() || !e.is_finite()) {
+    Rcpp::stop("Input vectors y, g, and e must contain only finite values.");
+  }
+
   // Design matrix ------------------------------------------------------------
   const arma::uword n = y.n_elem;
   const arma::vec intercept = arma::ones(n);

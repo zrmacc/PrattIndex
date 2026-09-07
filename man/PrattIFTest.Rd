@@ -4,7 +4,7 @@
 \alias{PrattIFTest}
 \title{Pratt Influence Function Test}
 \usage{
-PrattIFTest(y, g, e, method = c("Wald", "Saddle"))
+PrattIFTest(y, g, e, method = c("Wald", "Saddle", "Both"))
 }
 \arguments{
 \item{y}{(n x 1) numeric vector. Phenotype.}
@@ -14,12 +14,13 @@ PrattIFTest(y, g, e, method = c("Wald", "Saddle"))
 \item{e}{(n x 1) numeric vector. Environment.}
 
 \item{method}{Either \dQuote{Wald} (default; chi-square Wald via the
-IF SE) or \dQuote{Saddle} (Lugannani--Rice saddlepoint applied to
-all rows).}
+IF SE), \dQuote{Saddle} (Lugannani--Rice saddlepoint applied to all rows),
+or \dQuote{Both} (Wald in \code{pval}; saddlepoint in \code{pval_saddle}).}
 }
 \value{
 Data.frame of results with columns \code{term}, \code{method},
-\code{kappa}, \code{se}, \code{chisq}, \code{pval}, and \code{log10pval}.
+\code{kappa}, \code{se}, \code{chisq}, \code{pval}, \code{log10pval}, and
+(when \code{method = "Both"}) \code{pval_saddle}, \code{log10pval_saddle}.
 }
 \description{
 Equivalent to calling \code{\link{PrattTest}} when only per-row inference is

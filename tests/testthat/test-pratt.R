@@ -25,7 +25,7 @@ test_that("PrattTest returns data.frame with expected columns", {
   df <- GenData(n = 300, beta_h = 0)
   out <- PrattTest(df$y, df$g, df$e)
   expect_s3_class(out, "data.frame")
-  expect_named(out, c("term", "method", "kappa", "se", "chisq", "pval"))
+  expect_named(out, c("term", "method", "kappa", "se", "chisq", "pval", "log10pval"))
   expect_equal(nrow(out), 3L)
   expect_equal(out$term, c("G", "E", "H"))
   expect_equal(out$method, rep("Wald", 3L))
@@ -79,7 +79,7 @@ test_that("PrattTestSS returns expected structure", {
   expect_equal(nrow(out), 3L)
   expect_equal(out$term, c("G", "E", "H"))
   expect_equal(out$method, rep("Wald", 3L))
-  expect_named(out, c("term", "method", "kappa", "se", "chisq", "pval"))
+  expect_named(out, c("term", "method", "kappa", "se", "chisq", "pval", "log10pval"))
 })
 
 test_that("PrattTestSS with bh=0 gives kappa_H=0 and pval_H=1", {
@@ -276,7 +276,7 @@ test_that("PrattIFTest returns three rows (G, E, H)", {
   out <- PrattIFTest(df$y, df$g, df$e)
   expect_equal(nrow(out), 3L)
   expect_equal(out$term, c("G", "E", "H"))
-  expect_named(out, c("term", "method", "kappa", "se", "chisq", "pval"))
+  expect_named(out, c("term", "method", "kappa", "se", "chisq", "pval", "log10pval"))
   expect_gt(min(out$se), 0)
   expect_gte(min(out$pval), 0)
   expect_lte(max(out$pval), 1)
@@ -384,6 +384,66 @@ test_that("GenData returns data.frame with g, e, h, y", {
   expect_named(df, c("g", "e", "h", "y"))
   expect_equal(nrow(df), 100L)
   expect_equal(df$h, df$g * df$e)
+})
+
+test_that("PrattIFTest method Both returns Wald and saddle H-row p-values", {
+  set.seed(21)
+  df <- GenData(n = 800, beta_h = 0, var_resid = 1)
+  both <- PrattIFTest(y = df$y, g = df$g, e = df$e, method = "Both")
+  wald <- PrattIFTest(y = df$y, g = df$g, e = df$e, method = "Wald")
+  saddle <- PrattIFTest(y = df$y, g = df$g, e = df$e, method = "Saddle")
+  h <- both[both$term == "H", ]
+  expect_true(all(c("pval_saddle", "log10pval_saddle") %in% names(h)))
+  expect_equal(h$pval, wald$pval[wald$term == "H"])
+  expect_equal(h$pval_saddle, saddle$pval[saddle$term == "H"])
+})
+
+test_that("PrattTestSS method Both retains Wald and adds saddle p-values", {
+  both <- PrattTestSS(
+    n = 1000, bg = 0.1, be = 0.2, bh = 0.01, var_y = 2,
+    maf = 0.25, mean_e = 0, var_e = 1, method = "Both"
+  )
+  wald <- PrattTestSS(
+    n = 1000, bg = 0.1, be = 0.2, bh = 0.01, var_y = 2,
+    maf = 0.25, mean_e = 0, var_e = 1, method = "Wald"
+  )
+  saddle <- PrattTestSS(
+    n = 1000, bg = 0.1, be = 0.2, bh = 0.01, var_y = 2,
+    maf = 0.25, mean_e = 0, var_e = 1, method = "Saddle"
+  )
+  expect_equal(both$pval, wald$pval)
+  expect_equal(both$pval_saddle, saddle$pval)
+  expect_equal(both$method, rep("Wald", 3L))
+})
+
+test_that("public tests reject malformed inputs", {
+  expect_error(PrattIndex(1:5, 1:4, 1:5), "same length")
+  expect_error(PrattIndex(rep(1, 5), 1:5, 1:5), "positive sample variance")
+  expect_error(
+    PrattIndex(1:10, rep(0, 10), seq_len(10)),
+    "rank deficient or numerically singular"
+  )
+  expect_error(
+    PrattTestSS(
+      n = 100, bg = 10, be = 10, bh = 10, var_y = 1,
+      maf = 0.25, mean_e = 0, var_e = 1
+    ),
+    "non-positive residual variance"
+  )
+})
+
+test_that("GenData standardize_g yields approximate mean 0 and variance 1 for G", {
+  set.seed(14)
+  df <- GenData(
+    n = 5000,
+    beta_h = 0,
+    maf = 0.25,
+    standardize_g = TRUE,
+    var_resid = 1
+  )
+  expect_equal(df$h, df$g * df$e)
+  expect_equal(mean(df$g), 0, tolerance = 0.05)
+  expect_equal(stats::var(df$g), 1, tolerance = 0.05)
 })
 
 test_that("GenData is reproducible with set.seed", {
