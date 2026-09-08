@@ -229,6 +229,48 @@ test_that("PrattTestSS generic saddlepoint matches existing H-row helper", {
   expect_equal(sad_generic$p_upper, sad_h$p_upper, tolerance = 1e-8)
 })
 
+test_that("H-row saddlepoint helper handles the exact rank-one boundary", {
+  ss <- getFromNamespace(".PrattSSMomentsIndep", ns = "PrattIndex")(
+    n = 1000,
+    bg = 0.1,
+    be = 0.2,
+    bh = 0.01,
+    var_y = 2,
+    mu_g = 0,
+    sigma_gg = 1,
+    mean_e = 0,
+    var_e = 1
+  )
+
+  sad_h <- getFromNamespace(".PrattSaddleH", ns = "PrattIndex")(
+    ss$saddle_stub
+  )
+  sad_generic <- getFromNamespace(".PrattSaddleQuadratic", ns = "PrattIndex")(
+    results = ss$saddle_stub,
+    row_index = 3L
+  )
+  public <- PrattTestSS(
+    n = 1000,
+    bg = 0.1,
+    be = 0.2,
+    bh = 0.01,
+    var_y = 2,
+    mu_g = 0,
+    var_g = 1,
+    mean_e = 0,
+    var_e = 1,
+    method = "Saddle"
+  )
+
+  expect_equal(sad_h$r, 1)
+  expect_equal(sad_h$alpha_neg, 0)
+  expect_false(identical(sad_h$method_used, "saddle root failed"))
+  expect_true(is.finite(sad_h$pval))
+  expect_equal(sad_h$pval, sad_generic$pval, tolerance = 1e-8)
+  expect_equal(sad_h$p_upper, sad_generic$p_upper, tolerance = 1e-8)
+  expect_equal(public$pval[public$term == "H"], sad_generic$pval)
+})
+
 test_that("PrattTestSS Saddle agrees with Wald in row-wise large-N linear regimes", {
   n <- 1e8
   beta_cases <- list(

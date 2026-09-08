@@ -44,6 +44,6 @@ The CGF \eqn{K(t) = -\tfrac{1}{2}\sum_{\sigma \in \pm}\log(1 - 2 t \alpha_{\sigm
 is closed-form on \eqn{(1/(2 \alpha_{-}), 1/(2 \alpha_{+}))}; the saddle
 \eqn{\hat{t}} solves \eqn{K'(\hat{t}) = \hat{\kappa}_{H}} and the
 Lugannani--Rice formula returns the upper-tail probability. The
-two-sided p-value mirrors the upper tail.
+two-sided p-value doubles the smaller of the two fitted tails.
 }
 \keyword{internal}

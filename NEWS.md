@@ -14,6 +14,9 @@
 
 ## Robustness and validation
 
+- Fixed the closed-form interaction saddlepoint helper at the exact rank-one
+  boundary, where the negative quadratic eigenvalue is zero and the CGF has
+  no finite lower endpoint.
 - Added clear validation for individual-level vector type, length, finiteness,
   sample size, and phenotype variance.
 - Reject rank-deficient or numerically singular OLS designs instead of silently
@@ -33,4 +36,3 @@
   current model limitations.
 - Added an agent-facing workspace guide and a detailed record of completed
   development, simulations, calibration findings, and open research questions.
-

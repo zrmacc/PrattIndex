@@ -143,7 +143,7 @@ SecPrattTest <- function(y, g, e) {
 #' is closed-form on \eqn{(1/(2 \alpha_{-}), 1/(2 \alpha_{+}))}; the saddle
 #' \eqn{\hat{t}} solves \eqn{K'(\hat{t}) = \hat{\kappa}_{H}} and the
 #' Lugannani--Rice formula returns the upper-tail probability. The
-#' two-sided p-value mirrors the upper tail.
+#' two-sided p-value doubles the smaller of the two fitted tails.
 #'
 #' @param results Output of \code{PrattIndex(y, g, e)}; must contain
 #'   \code{kappa}, \code{cov_xx}, \code{cov_xx_inv}, \code{var_resid},
@@ -229,28 +229,53 @@ SecPrattTest <- function(y, g, e) {
     return(out)
   }
 
-  # CGF convergence interval: t in (1/(2 alpha_-), 1/(2 alpha_+)) with
-  # alpha_- < 0 < alpha_+. Multiply by (1 - eps_t) to stay interior; for
-  # the negative endpoint this brings t_lo closer to zero, for the positive
-  # endpoint it brings t_hi closer to zero -- both away from the boundary.
-  t_lo <- 1 / (2 * alpha_neg)
-  t_hi <- 1 / (2 * alpha_pos)
-  t_lo_safe <- t_lo * (1 - eps_t)
-  t_hi_safe <- t_hi * (1 - eps_t)
+  # CGF convergence interval. At the rank-one boundary r = 1, alpha_neg = 0
+  # and the lower endpoint is -Inf rather than 1 / (2 * alpha_neg).
+  alpha_tol <- 1e-14
+  t_lo <- if (alpha_neg < -alpha_tol) {
+    1 / (2 * alpha_neg)
+  } else {
+    -Inf
+  }
+  t_hi <- if (alpha_pos > alpha_tol) {
+    1 / (2 * alpha_pos)
+  } else {
+    Inf
+  }
+  t_lo_safe <- if (is.finite(t_lo)) t_lo * (1 - eps_t) else t_lo
+  t_hi_safe <- if (is.finite(t_hi)) t_hi * (1 - eps_t) else t_hi
 
   # Mean and variance of kappa_H under H_0 (saddle = 0 limit).
   k_p_0 <- alpha_pos + alpha_neg
   k_pp_0 <- 2 * (alpha_pos^2 + alpha_neg^2) + nu_sq_pos + nu_sq_neg
 
-  # Solve K'(t_hat) = kappa_h on the contracted interval. K' is strictly
-  # increasing on (t_lo, t_hi) (CGF convexity), so uniroot is well posed.
+  # Solve K'(t_hat) = kappa_h on the contracted interval. Replace an infinite
+  # rank-one endpoint by a finite bracket found by expansion.
+  lower_bound <- t_lo_safe
+  if (!is.finite(lower_bound)) {
+    lower_bound <- -1
+    while ((Kp_fn(lower_bound) - kappa_h) > 0) {
+      lower_bound <- 2 * lower_bound
+      if (lower_bound < -1e12) break
+    }
+  }
+
+  upper_bound <- t_hi_safe
+  if (!is.finite(upper_bound)) {
+    upper_bound <- 1
+    while ((Kp_fn(upper_bound) - kappa_h) < 0) {
+      upper_bound <- 2 * upper_bound
+      if (upper_bound > 1e12) break
+    }
+  }
+
   saddle <- tryCatch(
     {
       stats::uniroot(
         f = function(t) {
           return(Kp_fn(t) - kappa_h)
         },
-        interval = c(t_lo_safe, t_hi_safe),
+        interval = c(lower_bound, upper_bound),
         tol = 1e-10,
         extendInt = "no"
       )
