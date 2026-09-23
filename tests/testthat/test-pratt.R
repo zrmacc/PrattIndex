@@ -205,7 +205,7 @@ test_that("PrattTestSS Saddle updates all p-values and preserves Wald summaries"
   expect_true(all(sadd$pval >= 0 & sadd$pval <= 1))
 })
 
-test_that("PrattTestSS generic saddlepoint matches existing H-row helper", {
+test_that("PrattTestSS frozen-Sigma H-row saddlepoint matches its closed forms", {
   n <- 4000
   ss <- getFromNamespace(".PrattSSMomentsIndep", ns = "PrattIndex")(
     n = n,
@@ -218,18 +218,44 @@ test_that("PrattTestSS generic saddlepoint matches existing H-row helper", {
     mean_e = 3,
     var_e = 1
   )
+  stub <- ss$saddle_stub
 
-  sad_h <- getFromNamespace(".PrattSaddleH", ns = "PrattIndex")(ss$saddle_stub)
   sad_generic <- getFromNamespace(".PrattSaddleQuadratic", ns = "PrattIndex")(
-    results = ss$saddle_stub,
+    results = stub,
     row_index = 3L
   )
 
-  expect_equal(sad_generic$pval, sad_h$pval, tolerance = 1e-8)
-  expect_equal(sad_generic$p_upper, sad_h$p_upper, tolerance = 1e-8)
+  # Closed forms of Development/notes/saddlepoint.tex for the H row.
+  sigma_h_given_ge <- 1 / stub$cov_xx_inv[3, 3]
+  r <- sqrt(stub$cov_xx[3, 3] / sigma_h_given_ge)
+  alpha_prefactor <- stub$var_resid / (2 * n * stub$var_y)
+  alpha_closed <- alpha_prefactor * c(1 + r, 1 - r)
+  c_0 <- sum(stub$cov_xx[3, 1:2] * stub$beta_null)
+  nu_prefactor <- (c_0^2 * stub$var_resid) /
+    (2 * n * stub$var_y^2 * sigma_h_given_ge)
+  nu_sq_closed <- nu_prefactor * c(1 + 1 / r, 1 - 1 / r)
+
+  nonzero <- abs(sad_generic$alpha) > 1e-12 * max(abs(sad_generic$alpha))
+  expect_equal(sort(sad_generic$alpha[nonzero]), sort(alpha_closed), tolerance = 1e-8)
+  expect_equal(sad_generic$c_0, c_0, tolerance = 1e-10)
+  expect_lt(abs(sum(sad_generic$nu_sq) / sum(nu_sq_closed) - 1), 1e-8)
+
+  public <- PrattTestSS(
+    n = n,
+    bg = 0.09,
+    be = -0.04,
+    bh = 0.001,
+    var_y = 2,
+    mu_g = 0.5,
+    var_g = 0.375,
+    mean_e = 3,
+    var_e = 1,
+    method = "Saddle"
+  )
+  expect_equal(public$pval[public$term == "H"], sad_generic$pval)
 })
 
-test_that("H-row saddlepoint helper handles the exact rank-one boundary", {
+test_that("Frozen-Sigma H-row saddlepoint handles the exact rank-one boundary", {
   ss <- getFromNamespace(".PrattSSMomentsIndep", ns = "PrattIndex")(
     n = 1000,
     bg = 0.1,
@@ -242,9 +268,6 @@ test_that("H-row saddlepoint helper handles the exact rank-one boundary", {
     var_e = 1
   )
 
-  sad_h <- getFromNamespace(".PrattSaddleH", ns = "PrattIndex")(
-    ss$saddle_stub
-  )
   sad_generic <- getFromNamespace(".PrattSaddleQuadratic", ns = "PrattIndex")(
     results = ss$saddle_stub,
     row_index = 3L
@@ -262,12 +285,11 @@ test_that("H-row saddlepoint helper handles the exact rank-one boundary", {
     method = "Saddle"
   )
 
-  expect_equal(sad_h$r, 1)
-  expect_equal(sad_h$alpha_neg, 0)
-  expect_false(identical(sad_h$method_used, "saddle root failed"))
-  expect_true(is.finite(sad_h$pval))
-  expect_equal(sad_h$pval, sad_generic$pval, tolerance = 1e-8)
-  expect_equal(sad_h$p_upper, sad_generic$p_upper, tolerance = 1e-8)
+  # With mu_g = mean_e = 0, r = 1 and the negative eigenvalue is zero.
+  expect_false(any(sad_generic$alpha < -1e-14))
+  expect_equal(sum(abs(sad_generic$alpha) > 1e-14), 1L)
+  expect_false(identical(sad_generic$method_used, "saddle root failed"))
+  expect_true(is.finite(sad_generic$pval))
   expect_equal(public$pval[public$term == "H"], sad_generic$pval)
 })
 
@@ -343,7 +365,12 @@ test_that("PrattIFTest generic saddlepoint matches existing H-row helper", {
   df <- GenData(n = 4000, beta_g = 0.09, beta_e = -0.04, beta_h = 0, var_resid = 1)
   pi_fit <- PrattIndex(df$y, df$g, df$e)
   sadd <- PrattIFTest(df$y, df$g, df$e, method = "Saddle")
-  sad_h <- getFromNamespace(".PrattSaddleH", ns = "PrattIndex")(pi_fit)
+  sad_h <- getFromNamespace(".PrattSaddleH", ns = "PrattIndex")(
+    y = df$y,
+    g = df$g,
+    e = df$e,
+    results = pi_fit
+  )
 
   expect_equal(sadd$pval[sadd$term == "H"], sad_h$pval, tolerance = 1e-8)
 })

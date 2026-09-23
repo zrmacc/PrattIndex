@@ -127,89 +127,195 @@ SecPrattTest <- function(y, g, e) {
 # ------------------------------------------------------------------------------
 
 
-#' Saddlepoint p-value for the Pratt index of \eqn{H = G \cdot E}
+#' Plug-in inputs for the joint Gaussian saddlepoint reference
 #'
-#' Lugannani--Rice saddlepoint approximation to the null distribution of
-#' \eqn{\hat{\kappa}_{H}} under \eqn{H_{0}: \beta_{H} = 0} with
-#' \eqn{(\beta_{G}, \beta_{E})} unrestricted. The derivation in
-#' \code{Development/notes/saddlepoint.tex} reduces \eqn{\hat{\kappa}_{H}}
-#' to a sum of two independent \eqn{(\alpha w^{2} + \nu w)} terms in
-#' standard normals, with closed-form coefficients:
-#' \deqn{\alpha_{\pm} = \frac{\hat{\sigma}^{2}_{\mathrm{resid}}}{2 N \hat{\sigma}^{2}_{Y}}\bigl(1 \pm r\bigr),
-#'       \quad \nu_{\pm}^{2} = \frac{c_{0}^{2}\,\hat{\sigma}^{2}_{\mathrm{resid}}}{2 N \hat{\sigma}^{4}_{Y}\,\hat{\sigma}_{H \mid GE}}\bigl(1 \pm 1/r\bigr),
-#'       \quad r = \sqrt{\hat{\sigma}_{HH}/\hat{\sigma}_{H \mid GE}}.}
-#' The CGF \eqn{K(t) = -\tfrac{1}{2}\sum_{\sigma \in \pm}\log(1 - 2 t \alpha_{\sigma})
-#' + \tfrac{t^{2}}{2}\sum_{\sigma \in \pm}\nu_{\sigma}^{2}/(1 - 2 t \alpha_{\sigma})}
-#' is closed-form on \eqn{(1/(2 \alpha_{-}), 1/(2 \alpha_{+}))}; the saddle
-#' \eqn{\hat{t}} solves \eqn{K'(\hat{t}) = \hat{\kappa}_{H}} and the
-#' Lugannani--Rice formula returns the upper-tail probability. The
-#' two-sided p-value doubles the smaller of the two fitted tails.
+#' Collects every plug-in choice used by the joint Gaussian Taylor reference in
+#' one place, so that a change to the estimator of \eqn{\Xi} or to the terms
+#' retained in \eqn{T_N} is local to this helper. For row \eqn{j} of
+#' \eqn{X = (G, E, H)} and the row-specific null \eqn{\beta_j = 0}:
+#' \itemize{
+#'   \item \eqn{c_0 = \widehat{\Sigma}_{j,\cdot}\widehat{\beta}_{\mathrm{red}}},
+#'     where \eqn{\widehat{\beta}_{\mathrm{red}}} is the reduced-model OLS
+#'     coefficient vector omitting \eqn{X_j} (\code{.PrattRowNullBeta()}).
+#'   \item \eqn{\widehat{\Xi}} is the empirical covariance (divisor \eqn{N},
+#'     centered at sample means) of the per-observation reduced-model scores
+#'     \deqn{\varphi_{\beta,i} = e_j^{\top}\widehat{\Sigma}^{-1}\tilde{x}_i\,
+#'       \hat{\varepsilon}_{\mathrm{red},i},\quad
+#'       \varphi_{\gamma,i} = \tilde{x}_{ij}\tilde{y}_i,\quad
+#'       \varphi_{s,i} = \tilde{y}_i^{2},}
+#'     the influence functions of \eqn{(\hat{\beta}_j,
+#'     \hat{\gamma}_j = \widehat{\mathrm{Cov}}(Y, X_j), \hat{s}_Y^{2})}. This is
+#'     sandwich-type and does not assume homoskedasticity.
+#'   \item \eqn{s_Y^{2}} is the observed outcome variance
+#'     (\code{results$var_y}), the same denominator used by \eqn{\hat{\kappa}_j}.
+#'   \item The \eqn{-c_0 D_{\beta} D_{s} / s_Y^{4}} term of \eqn{T_N} is
+#'     retained (\code{include_ds = TRUE}).
+#' }
 #'
-#' @param results Output of \code{PrattIndex(y, g, e)}; must contain
-#'   \code{kappa}, \code{cov_xx}, \code{cov_xx_inv}, \code{var_resid},
-#'   \code{var_y}, \code{beta_null}, and \code{n}.
-#' @param kappa_h Optional override for the observed test statistic;
-#'   defaults to \code{as.numeric(results$kappa[3])}.
-#' @param eps_t Fractional contraction of the saddle-search interval to
-#'   keep it strictly inside the CGF's convergence radius.
-#' @param w_floor Threshold on \eqn{|w|} below which the Lugannani--Rice
-#'   formula is replaced by a Gaussian-tail fallback (avoids \eqn{0/0} in
-#'   \eqn{1/w - 1/u}).
-#' @return Named list with components: \code{pval} (two-sided),
-#'   \code{p_upper}, \code{t_hat}, \code{K_t_hat}, \code{Kpp_t_hat},
-#'   \code{alpha_pos}, \code{alpha_neg}, \code{nu_sq_pos},
-#'   \code{nu_sq_neg}, \code{c_0}, \code{r}, and \code{method_used}
-#'   (\dQuote{Lugannani-Rice}, \dQuote{Gaussian fallback}, or
-#'   \dQuote{saddle root failed}).
+#' @param y Phenotype (length \eqn{n} numeric vector).
+#' @param g Genotype (length \eqn{n} numeric vector).
+#' @param e Environment (length \eqn{n} numeric vector).
+#' @param results Output of \code{PrattIndex(y, g, e)} for the same data.
+#' @param row_index Row of \eqn{(G, E, H)} to test.
+#' @return Named list with \code{c_0}, \code{var_y}, \code{xi} (3 x 3, ordered
+#'   \eqn{(\beta, \gamma, s)}), \code{n}, and \code{include_ds}.
 #' @keywords internal
-.PrattSaddleH <- function(
-    results,
-    kappa_h = NULL,
+.PrattJointPlugin <- function(y, g, e, results, row_index) {
+  n <- length(y)
+  if (n != as.numeric(results$n)) {
+    stop("results must be computed from the supplied y, g, and e.", call. = FALSE)
+  }
+  beta_vec <- as.numeric(results$beta)
+  cov_xx <- results$cov_xx
+  cov_xx_inv <- results$cov_xx_inv
+  var_y <- as.numeric(results$var_y)
+
+  # Reduced-model coefficients and c_0 under beta_j = 0. The in-sample
+  # omitted-variable identity makes beta_null the reduced-model OLS slope.
+  beta_null <- .PrattRowNullBeta(
+    beta_vec = beta_vec,
+    cov_xx = cov_xx,
+    row_index = row_index
+  )
+  c_0 <- as.numeric(cov_xx[row_index, , drop = FALSE] %*% beta_null)
+
+  # Centered data and reduced-model residuals.
+  x_mat <- cbind(g, e, g * e)
+  x_c <- sweep(x_mat, 2L, colMeans(x_mat))
+  y_c <- y - mean(y)
+  resid_null <- as.numeric(y_c - x_c %*% beta_null)
+
+  # Per-observation influence scores for (beta_j, gamma_j, s_Y^2).
+  phi_beta <- as.numeric(x_c %*% cov_xx_inv[, row_index]) * resid_null
+  phi_gamma <- x_c[, row_index] * y_c
+  phi_s <- y_c^2
+  scores <- cbind(phi_beta, phi_gamma, phi_s)
+  scores_c <- sweep(scores, 2L, colMeans(scores))
+  xi <- crossprod(scores_c) / n
+  dimnames(xi) <- list(c("beta", "gamma", "s"), c("beta", "gamma", "s"))
+
+  out <- list(
+    c_0 = c_0,
+    var_y = var_y,
+    xi = xi,
+    n = n,
+    include_ds = TRUE
+  )
+  return(out)
+}
+
+
+#' Spectral form of the joint Gaussian Taylor reference
+#'
+#' For \eqn{D = (D_{\beta}, D_{\gamma}, D_{s})^{\top} \sim N(0, \Xi/N)}, the
+#' second-order Taylor reference for a Pratt row under \eqn{\beta_j = 0} is
+#' \deqn{T_N = \frac{c_0}{s_Y^{2}} D_{\beta} + \frac{1}{s_Y^{2}} D_{\beta}
+#'   D_{\gamma} - \frac{c_0}{s_Y^{4}} D_{\beta} D_{s}
+#'   = l^{\top} D + D^{\top} B D.}
+#' With the symmetric square root \eqn{\Xi^{1/2}}, the eigendecomposition
+#' \eqn{\Xi^{1/2} B \Xi^{1/2} / N = Q\,\mathrm{diag}(\alpha)\,Q^{\top}} and
+#' \eqn{\nu = Q^{\top}\Xi^{1/2} l / \sqrt{N}} give
+#' \eqn{T_N = \sum_k (\alpha_k W_k^{2} + \nu_k W_k)} with independent standard
+#' normal \eqn{W_k}. \eqn{B} has rank two, so one eigenvalue is zero; its
+#' \eqn{\nu} coordinate is zero whenever \eqn{\Xi} is nonsingular.
+#'
+#' @param c_0 Null covariance \eqn{\mathrm{Cov}(Y, X_j)} under \eqn{\beta_j = 0}.
+#' @param var_y Outcome variance \eqn{s_Y^{2}}.
+#' @param xi Joint influence-function covariance \eqn{\Xi} (3 x 3).
+#' @param n Sample size \eqn{N}.
+#' @param include_ds Logical; retain the \eqn{-c_0 D_{\beta} D_{s} / s_Y^{4}}
+#'   term. \code{FALSE} gives the bivariate reference that freezes the
+#'   denominator.
+#' @return Named list with \code{alpha}, \code{nu}, \code{nu_sq} (length three,
+#'   ordered by decreasing \code{alpha}), \code{mean}, \code{var}, \code{l},
+#'   and \code{b_mat}.
+#' @keywords internal
+.PrattJointSpectrum <- function(
+    c_0,
+    var_y,
+    xi,
+    n,
+    include_ds = TRUE
+) {
+  l_vec <- c(c_0 / var_y, 0, 0)
+  b_mat <- matrix(0, 3L, 3L)
+  b_mat[1L, 2L] <- 1 / (2 * var_y)
+  b_mat[2L, 1L] <- b_mat[1L, 2L]
+  if (include_ds) {
+    b_mat[1L, 3L] <- -c_0 / (2 * var_y^2)
+    b_mat[3L, 1L] <- b_mat[1L, 3L]
+  }
+
+  # Symmetric square root of Xi; clip round-off negative eigenvalues.
+  xi <- 0.5 * (xi + t(xi))
+  eig_xi <- eigen(xi, symmetric = TRUE)
+  xi_sqrt <- eig_xi$vectors %*%
+    diag(sqrt(pmax(eig_xi$values, 0)), 3L) %*%
+    t(eig_xi$vectors)
+
+  c_mat <- xi_sqrt %*% b_mat %*% xi_sqrt / n
+  c_mat <- 0.5 * (c_mat + t(c_mat))
+  eig_c <- eigen(c_mat, symmetric = TRUE)
+  alpha <- as.numeric(eig_c$values)
+  alpha[abs(alpha) <= 1e-10 * max(abs(alpha))] <- 0
+  nu <- as.numeric(t(eig_c$vectors) %*% xi_sqrt %*% l_vec) / sqrt(n)
+  nu_sq <- nu^2
+
+  mean_t <- sum(alpha)
+  var_t <- 2 * sum(alpha^2) + sum(nu_sq)
+
+  out <- list(
+    alpha = alpha,
+    nu = nu,
+    nu_sq = nu_sq,
+    mean = mean_t,
+    var = var_t,
+    l = l_vec,
+    b_mat = b_mat
+  )
+  return(out)
+}
+
+
+#' Lugannani--Rice tails for a Gaussian quadratic-plus-linear form
+#'
+#' Evaluates the equal-tail two-sided saddlepoint \eqn{p}-value for
+#' \eqn{T = \sum_k (\alpha_k W_k^{2} + \nu_k W_k)} with independent standard
+#' normal \eqn{W_k}. The CGF
+#' \deqn{K(t) = -\tfrac{1}{2}\sum_k \log(1 - 2 t \alpha_k)
+#'   + \tfrac{t^{2}}{2}\sum_k \nu_k^{2}/(1 - 2 t \alpha_k)}
+#' is closed-form on \eqn{(\max_{\alpha_k < 0} 1/(2\alpha_k),
+#' \min_{\alpha_k > 0} 1/(2\alpha_k))}; the saddle \eqn{\hat{t}} solves
+#' \eqn{K'(\hat{t}) = x}. With \eqn{w = \mathrm{sgn}(\hat{t})
+#' \sqrt{2\{\hat{t} x - K(\hat{t})\}}} and \eqn{u = \hat{t}
+#' \sqrt{K''(\hat{t})}}, the fitted tails are
+#' \eqn{F^{+} = 1 - \Phi(w) - \phi(w)(1/w - 1/u)} and
+#' \eqn{F^{-} = \Phi(w) + \phi(w)(1/w - 1/u)}, each clamped to \eqn{[0, 1]}.
+#' The two-sided \eqn{p}-value is \eqn{\min\{1, 2\min(F^{-}, F^{+})\}}.
+#'
+#' @param x Observed statistic.
+#' @param alpha Quadratic eigenvalue coefficients.
+#' @param nu_sq Squared linear coefficients, aligned with \code{alpha}.
+#' @param eps_t Fractional contraction of finite saddle-search endpoints to
+#'   keep them strictly inside the CGF's convergence radius.
+#' @param w_floor Threshold on \eqn{|w|} and \eqn{|u|} below which the
+#'   Lugannani--Rice formula is replaced by a centered Gaussian-tail fallback
+#'   (avoids \eqn{0/0} in \eqn{1/w - 1/u}).
+#' @return Named list with \code{pval}, \code{log10pval}, \code{p_upper},
+#'   \code{p_lower}, \code{t_hat}, \code{K_t_hat}, \code{Kpp_t_hat}, and
+#'   \code{method_used} (\dQuote{Lugannani-Rice}, \dQuote{Gaussian fallback},
+#'   or \dQuote{saddle root failed}).
+#' @keywords internal
+.PrattSaddleTail <- function(
+    x,
+    alpha,
+    nu_sq,
     eps_t = 1e-6,
     w_floor = 1e-2
 ) {
-  if (is.null(kappa_h)) {
-    kappa_h <- as.numeric(results$kappa[3])
-  }
-  n <- as.numeric(results$n)
-
-  # Plug-in moments from the joint OLS fit.
-  cov_xx <- results$cov_xx
-  cov_xx_inv <- results$cov_xx_inv
-  var_resid <- as.numeric(results$var_resid)
-  var_y <- as.numeric(results$var_y)
-  beta_null <- as.numeric(results$beta_null)
-
-  sigma_gh <- cov_xx[3, 1]
-  sigma_eh <- cov_xx[3, 2]
-  sigma_hh <- cov_xx[3, 3]
-  sigma_h_given_ge <- 1 / cov_xx_inv[3, 3]
-
-  # c_0 plug-in from the reduced (no-H) model. Cf. saddlepoint.tex Prop. 2.
-  c_0 <- beta_null[1] * sigma_gh + beta_null[2] * sigma_eh
-
-  # Eigenvalue scalings alpha_+- and squared linear projections nu_+-^2.
-  # Cf. saddlepoint.tex eq. (alpha-final) and eq. (nu-final).
-  r <- sqrt(sigma_hh / sigma_h_given_ge)
-  alpha_prefactor <- var_resid / (2 * n * var_y)
-  alpha_pos <- alpha_prefactor * (1 + r)
-  alpha_neg <- alpha_prefactor * (1 - r)
-
-  nu_prefactor <- (c_0^2 * var_resid) / (2 * n * var_y^2 * sigma_h_given_ge)
-  nu_sq_pos <- nu_prefactor * (1 + 1 / r)
-  nu_sq_neg <- nu_prefactor * (1 - 1 / r)
-
-  # Numerical floor for nu_sq_neg (rank-1 limit r -> 1 makes (1 - 1/r) -> 0+
-  # but plug-in noise can produce a tiny negative).
-  if (nu_sq_neg < 0 && abs(nu_sq_neg) < 1e-12) {
-    nu_sq_neg <- 0
-  }
-
-  alpha <- c(alpha_pos, alpha_neg)
-  nu_sq <- c(nu_sq_pos, nu_sq_neg)
 
   # Closed-form K, K', K'' from saddlepoint.tex Section 7. Each is a sum
-  # over the two non-zero eigenvalue indices of (V/N)^{1/2} M (V/N)^{1/2}.
+  # over the eigenvalue indices of the whitened quadratic form.
   K_fn <- function(t) {
     rho <- 1 / (1 - 2 * t * alpha)
     out <- -0.5 * sum(log(1 - 2 * t * alpha)) + 0.5 * t^2 * sum(nu_sq * rho)
@@ -229,43 +335,57 @@ SecPrattTest <- function(y, g, e) {
     return(out)
   }
 
-  # CGF convergence interval. At the rank-one boundary r = 1, alpha_neg = 0
-  # and the lower endpoint is -Inf rather than 1 / (2 * alpha_neg).
+  # CGF convergence interval. At the rank-one boundary, no eigenvalue is
+  # negative and the lower endpoint is -Inf rather than 1 / (2 * alpha_neg).
   alpha_tol <- 1e-14
-  t_lo <- if (alpha_neg < -alpha_tol) {
-    1 / (2 * alpha_neg)
+  neg_alpha <- alpha < -alpha_tol
+  pos_alpha <- alpha > alpha_tol
+  t_lo <- if (any(neg_alpha)) {
+    max(1 / (2 * alpha[neg_alpha]))
   } else {
     -Inf
   }
-  t_hi <- if (alpha_pos > alpha_tol) {
-    1 / (2 * alpha_pos)
+  t_hi <- if (any(pos_alpha)) {
+    min(1 / (2 * alpha[pos_alpha]))
   } else {
     Inf
   }
-  t_lo_safe <- if (is.finite(t_lo)) t_lo * (1 - eps_t) else t_lo
-  t_hi_safe <- if (is.finite(t_hi)) t_hi * (1 - eps_t) else t_hi
+  t_lo_safe <- if (is.finite(t_lo)) {
+    t_lo * (1 - eps_t)
+  } else {
+    t_lo
+  }
+  t_hi_safe <- if (is.finite(t_hi)) {
+    t_hi * (1 - eps_t)
+  } else {
+    t_hi
+  }
 
-  # Mean and variance of kappa_H under H_0 (saddle = 0 limit).
-  k_p_0 <- alpha_pos + alpha_neg
-  k_pp_0 <- 2 * (alpha_pos^2 + alpha_neg^2) + nu_sq_pos + nu_sq_neg
+  # Mean and variance of T under H_0 (saddle = 0 limit).
+  k_p_0 <- sum(alpha)
+  k_pp_0 <- 2 * sum(alpha^2) + sum(nu_sq)
 
-  # Solve K'(t_hat) = kappa_h on the contracted interval. Replace an infinite
+  # Solve K'(t_hat) = x on the contracted interval. Replace an infinite
   # rank-one endpoint by a finite bracket found by expansion.
   lower_bound <- t_lo_safe
   if (!is.finite(lower_bound)) {
     lower_bound <- -1
-    while ((Kp_fn(lower_bound) - kappa_h) > 0) {
+    while ((Kp_fn(lower_bound) - x) > 0) {
       lower_bound <- 2 * lower_bound
-      if (lower_bound < -1e12) break
+      if (lower_bound < -1e12) {
+        break
+      }
     }
   }
 
   upper_bound <- t_hi_safe
   if (!is.finite(upper_bound)) {
     upper_bound <- 1
-    while ((Kp_fn(upper_bound) - kappa_h) < 0) {
+    while ((Kp_fn(upper_bound) - x) < 0) {
       upper_bound <- 2 * upper_bound
-      if (upper_bound > 1e12) break
+      if (upper_bound > 1e12) {
+        break
+      }
     }
   }
 
@@ -273,7 +393,7 @@ SecPrattTest <- function(y, g, e) {
     {
       stats::uniroot(
         f = function(t) {
-          return(Kp_fn(t) - kappa_h)
+          return(Kp_fn(t) - x)
         },
         interval = c(lower_bound, upper_bound),
         tol = 1e-10,
@@ -290,15 +410,10 @@ SecPrattTest <- function(y, g, e) {
       pval = NA_real_,
       log10pval = NA_real_,
       p_upper = NA_real_,
+      p_lower = NA_real_,
       t_hat = NA_real_,
       K_t_hat = NA_real_,
       Kpp_t_hat = NA_real_,
-      alpha_pos = alpha_pos,
-      alpha_neg = alpha_neg,
-      nu_sq_pos = nu_sq_pos,
-      nu_sq_neg = nu_sq_neg,
-      c_0 = c_0,
-      r = r,
       method_used = "saddle root failed"
     )
     return(out_fail)
@@ -309,7 +424,7 @@ SecPrattTest <- function(y, g, e) {
   kpp_t_hat <- Kpp_fn(t_hat)
 
   # Lugannani-Rice scaffolding (saddlepoint.tex eq. (LR)).
-  w_arg <- 2 * (t_hat * kappa_h - k_t_hat)
+  w_arg <- 2 * (t_hat * x - k_t_hat)
   if (w_arg <= 0) {
     w_val <- 0
   } else {
@@ -318,51 +433,202 @@ SecPrattTest <- function(y, g, e) {
   u_val <- t_hat * sqrt(max(0, kpp_t_hat))
 
   if (abs(w_val) < w_floor || abs(u_val) < w_floor) {
-    # Gaussian fallback near the saddle root = 0 (kappa_h ~ E[kappa_H]).
-    p_upper <- stats::pnorm(
-      q = (kappa_h - k_p_0) / sqrt(k_pp_0),
-      lower.tail = FALSE
-    )
+    # Gaussian fallback near the saddle root = 0 (x ~ E[T]).
+    z_val <- (x - k_p_0) / sqrt(k_pp_0)
+    p_upper <- stats::pnorm(q = z_val, lower.tail = FALSE)
+    p_lower <- stats::pnorm(q = z_val, lower.tail = TRUE)
+    log_p_upper <- stats::pnorm(q = z_val, lower.tail = FALSE, log.p = TRUE)
+    log_p_lower <- stats::pnorm(q = z_val, lower.tail = TRUE, log.p = TRUE)
     method_used <- "Gaussian fallback"
   } else {
-    p_upper <- stats::pnorm(q = w_val, lower.tail = FALSE) -
-      stats::dnorm(x = w_val) * (1 / w_val - 1 / u_val)
+    correction <- stats::dnorm(x = w_val) * (1 / w_val - 1 / u_val)
+    p_upper <- stats::pnorm(q = w_val, lower.tail = FALSE) - correction
+    p_lower <- stats::pnorm(q = w_val, lower.tail = TRUE) + correction
     p_upper <- max(0, min(1, p_upper))
+    p_lower <- max(0, min(1, p_lower))
+
+    # Prefer log-space tails to support GWAS-scale p-values; the leading
+    # normal term is used only when the corrected tail underflows to zero.
+    log_p_upper <- if (p_upper > 0) {
+      log(p_upper)
+    } else {
+      stats::pnorm(q = w_val, lower.tail = FALSE, log.p = TRUE)
+    }
+    log_p_lower <- if (p_lower > 0) {
+      log(p_lower)
+    } else {
+      stats::pnorm(q = w_val, lower.tail = TRUE, log.p = TRUE)
+    }
     method_used <- "Lugannani-Rice"
   }
 
-  # Two-sided p-value (mirror of upper tail).
-  if (is.na(p_upper)) {
-    pval <- NA_real_
-    log10pval <- NA_real_
-  } else if (p_upper <= 0.5) {
-    # Prefer log-space tail to support GWAS-scale p-values.
-    log_p_upper <- stats::pnorm(q = w_val, lower.tail = FALSE, log.p = TRUE)
-    if (!is.finite(log_p_upper) || p_upper > 0) {
-      log_p_upper <- log(p_upper)
-    }
-    log_pval <- log(2) + log_p_upper
-    pval <- exp(log_pval)
-    log10pval <- log_pval / log(10)
-  } else {
-    pval <- 2 * (1 - p_upper)
-    log10pval <- log(pval) / log(10)
-  }
+  # Equal-tail two-sided p-value: twice the smaller fitted tail, capped at one.
+  log_p_min <- min(log_p_upper, log_p_lower)
+  log_pval <- min(0, log(2) + log_p_min)
+  pval <- exp(log_pval)
+  log10pval <- log_pval / log(10)
 
   out <- list(
     pval = pval,
     log10pval = log10pval,
     p_upper = p_upper,
+    p_lower = p_lower,
     t_hat = t_hat,
     K_t_hat = k_t_hat,
     Kpp_t_hat = kpp_t_hat,
-    alpha_pos = alpha_pos,
-    alpha_neg = alpha_neg,
-    nu_sq_pos = nu_sq_pos,
-    nu_sq_neg = nu_sq_neg,
-    c_0 = c_0,
-    r = r,
     method_used = method_used
+  )
+  return(out)
+}
+
+
+#' Joint Gaussian saddlepoint p-value for a Pratt index row
+#'
+#' Lugannani--Rice saddlepoint approximation to the null distribution of
+#' \eqn{\hat{\kappa}_j = \hat{\beta}_j \hat{\gamma}_j / \hat{s}_Y^{2}} under
+#' the row-specific coefficient null \eqn{\beta_j = 0}, with the remaining
+#' coefficients unrestricted. The reference is the joint Gaussian Taylor
+#' expansion
+#' \deqn{T_N = \frac{c_0}{s_Y^{2}} D_{\beta} + \frac{1}{s_Y^{2}} D_{\beta}
+#'   D_{\gamma} - \frac{c_0}{s_Y^{4}} D_{\beta} D_{s},\qquad
+#'   D \sim N(0, \Xi/N),}
+#' where \eqn{\Xi} is the joint influence-function covariance of
+#' \eqn{(\hat{\beta}_j, \hat{\gamma}_j = \widehat{\mathrm{Cov}}(Y, X_j),
+#' \hat{s}_Y^{2})}. Unlike the frozen-\eqn{\Sigma}, coefficient-only reference
+#' (\code{.PrattSaddleQuadratic()}), it retains the variability of
+#' \eqn{\hat{\gamma}_j} driven by nonzero main effects and therefore
+#' reproduces the correct singular limit at \eqn{c_0 = 0}. Plug-in choices
+#' are isolated in \code{.PrattJointPlugin()}; the spectral form is computed
+#' by \code{.PrattJointSpectrum()} and the tails by \code{.PrattSaddleTail()}.
+#' The reference is not recentered to remove its order-\eqn{N^{-1}} null mean.
+#'
+#' @param y Phenotype (length \eqn{n} numeric vector).
+#' @param g Genotype (length \eqn{n} numeric vector).
+#' @param e Environment (length \eqn{n} numeric vector).
+#' @param row_index Row of \eqn{(G, E, H)} to test.
+#' @param results Optional output of \code{PrattIndex(y, g, e)}; computed when
+#'   \code{NULL}.
+#' @param kappa Optional override for the observed statistic; defaults to
+#'   \code{results$kappa[row_index]}.
+#' @param eps_t Fractional contraction of finite saddle-search endpoints.
+#' @param w_floor Threshold on \eqn{|w|} and \eqn{|u|} below which a centered
+#'   Gaussian fallback is used.
+#' @return Named list with \code{pval} (equal-tail two-sided),
+#'   \code{log10pval}, \code{p_upper}, \code{p_lower}, saddle diagnostics
+#'   (\code{t_hat}, \code{K_t_hat}, \code{Kpp_t_hat}), the spectral
+#'   coefficients \code{alpha} and \code{nu_sq}, the reference \code{mean} and
+#'   \code{var}, the plug-in \code{c_0}, \code{var_y}, and \code{xi}, and
+#'   \code{method_used}.
+#' @keywords internal
+.PrattSaddleJoint <- function(
+    y,
+    g,
+    e,
+    row_index,
+    results = NULL,
+    kappa = NULL,
+    eps_t = 1e-6,
+    w_floor = 1e-2
+) {
+  if (is.null(results)) {
+    results <- PrattIndex(y = y, g = g, e = e)
+  }
+  if (is.null(kappa)) {
+    kappa <- as.numeric(results$kappa[row_index])
+  }
+
+  plugin <- .PrattJointPlugin(
+    y = y,
+    g = g,
+    e = e,
+    results = results,
+    row_index = row_index
+  )
+  spectrum <- .PrattJointSpectrum(
+    c_0 = plugin$c_0,
+    var_y = plugin$var_y,
+    xi = plugin$xi,
+    n = plugin$n,
+    include_ds = plugin$include_ds
+  )
+  tail <- .PrattSaddleTail(
+    x = kappa,
+    alpha = spectrum$alpha,
+    nu_sq = spectrum$nu_sq,
+    eps_t = eps_t,
+    w_floor = w_floor
+  )
+
+  out <- c(
+    tail[c("pval", "log10pval", "p_upper", "p_lower", "t_hat", "K_t_hat", "Kpp_t_hat")],
+    list(
+      alpha = spectrum$alpha,
+      nu_sq = spectrum$nu_sq,
+      mean = spectrum$mean,
+      var = spectrum$var,
+      c_0 = plugin$c_0,
+      var_y = plugin$var_y,
+      xi = plugin$xi,
+      method_used = tail$method_used
+    )
+  )
+  return(out)
+}
+
+
+#' Saddlepoint p-value for the Pratt index of \eqn{H = G \cdot E}
+#'
+#' H-row wrapper for \code{.PrattSaddleJoint()}: Lugannani--Rice saddlepoint
+#' approximation to the null distribution of \eqn{\hat{\kappa}_{H}} under
+#' \eqn{H_{0}: \beta_{H} = 0} with \eqn{(\beta_{G}, \beta_{E})} unrestricted,
+#' using the joint Gaussian Taylor reference in
+#' \eqn{(\hat{\beta}_H, \widehat{\mathrm{Cov}}(Y, H), \hat{s}_Y^{2})}. The
+#' earlier frozen-\eqn{\Sigma} closed forms \eqn{\alpha_{\pm}, \nu_{\pm}} of
+#' \code{Development/notes/saddlepoint.tex} omit the variability of
+#' \eqn{\widehat{\mathrm{Cov}}(Y, H)} caused by nonzero main effects; they
+#' remain available as \code{.PrattSaddleQuadratic(results, row_index = 3L)}.
+#'
+#' @param y Phenotype (length \eqn{n} numeric vector).
+#' @param g Genotype (length \eqn{n} numeric vector).
+#' @param e Environment (length \eqn{n} numeric vector).
+#' @param results Optional output of \code{PrattIndex(y, g, e)}.
+#' @param kappa_h Optional override for the observed test statistic;
+#'   defaults to \code{as.numeric(results$kappa[3])}.
+#' @param eps_t Fractional contraction of the saddle-search interval to
+#'   keep it strictly inside the CGF's convergence radius.
+#' @param w_floor Threshold on \eqn{|w|} below which the Lugannani--Rice
+#'   formula is replaced by a Gaussian-tail fallback (avoids \eqn{0/0} in
+#'   \eqn{1/w - 1/u}).
+#' @return Named list as returned by \code{.PrattSaddleJoint()}.
+#' @keywords internal
+.PrattSaddleH <- function(
+    y,
+    g,
+    e,
+    results = NULL,
+    kappa_h = NULL,
+    eps_t = 1e-6,
+    w_floor = 1e-2
+) {
+  if (missing(y) || missing(g) || missing(e) || is.list(y)) {
+    stop(
+      paste(
+        "The joint saddlepoint reference requires individual-level y, g, and e.",
+        "Use .PrattSaddleQuadratic(results, row_index = 3L) for the legacy",
+        "frozen-Sigma reference."
+      ),
+      call. = FALSE
+    )
+  }
+  out <- .PrattSaddleJoint(
+    y = y,
+    g = g,
+    e = e,
+    row_index = 3L,
+    results = results,
+    kappa = kappa_h,
+    eps_t = eps_t,
+    w_floor = w_floor
   )
   return(out)
 }
@@ -392,13 +658,24 @@ SecPrattTest <- function(y, g, e) {
 }
 
 
-#' Generic saddlepoint p-value for a Pratt index row
+#' Frozen-\eqn{\Sigma} saddlepoint p-value for a Pratt index row
 #'
 #' Under the row-specific null, \eqn{\hat{\kappa}_j} is represented as a
 #' linear-plus-quadratic form in the asymptotic Gaussian joint-model
-#' coefficient error. This helper evaluates the closed-form CGF after
-#' whitening and spectral decomposition, then applies the Lugannani--Rice
-#' upper-tail approximation mirrored to a two-sided p-value.
+#' coefficient error, with the predictor covariance and outcome variance held
+#' fixed at their plug-in values. This coefficient-only reference omits the
+#' \eqn{O_p(N^{-1/2})} variability of \eqn{\widehat{\mathrm{Cov}}(Y, X_j)}
+#' driven by nonzero main effects, so it matches the correct singular limit
+#' at \eqn{c_0 = 0} only at the global null. For the H row it reduces to the
+#' closed forms of \code{Development/notes/saddlepoint.tex}:
+#' \deqn{\alpha_{\pm} = \frac{\hat{\sigma}^{2}_{\mathrm{resid}}}{2 N \hat{\sigma}^{2}_{Y}}\bigl(1 \pm r\bigr),
+#'       \quad \nu_{\pm}^{2} = \frac{c_{0}^{2}\,\hat{\sigma}^{2}_{\mathrm{resid}}}{2 N \hat{\sigma}^{4}_{Y}\,\hat{\sigma}_{H \mid GE}}\bigl(1 \pm 1/r\bigr),
+#'       \quad r = \sqrt{\hat{\sigma}_{HH}/\hat{\sigma}_{H \mid GE}}.}
+#' It is retained for the summary-statistic path (\code{PrattTestSS()}),
+#' where the fourth moments needed to estimate the joint influence-function
+#' covariance are not available. Individual-level tests use
+#' \code{.PrattSaddleJoint()}. The CGF is evaluated after whitening and
+#' spectral decomposition by \code{.PrattSaddleTail()}.
 #'
 #' @param results Output of \code{PrattIndex(y, g, e)} or a summary-statistic
 #'   stand-in with \code{beta}, \code{kappa}, \code{cov_xx},
@@ -409,8 +686,8 @@ SecPrattTest <- function(y, g, e) {
 #' @param eps_t Fractional contraction of finite saddle-search endpoints.
 #' @param w_floor Threshold on \eqn{|w|} and \eqn{|u|} below which a Gaussian
 #'   fallback is used.
-#' @return Named list with \code{pval}, \code{p_upper}, saddle diagnostics,
-#'   eigenvalue coefficients, the row-specific \code{c_0}, and
+#' @return Named list with \code{pval}, \code{p_upper}, \code{p_lower}, saddle
+#'   diagnostics, eigenvalue coefficients, the row-specific \code{c_0}, and
 #'   \code{method_used}.
 #' @keywords internal
 .PrattSaddleQuadratic <- function(
@@ -431,6 +708,7 @@ SecPrattTest <- function(y, g, e) {
   var_y <- as.numeric(results$var_y)
   n <- as.numeric(results$n)
 
+  # c_0 plug-in from the reduced (no-X_j) model. Cf. saddlepoint.tex Prop. 2.
   beta_null <- .PrattRowNullBeta(
     beta_vec = beta_vec,
     cov_xx = cov_xx,
@@ -442,6 +720,8 @@ SecPrattTest <- function(y, g, e) {
   chol_omega <- chol(omega)
   omega_sqrt <- t(chol_omega)
 
+  # Eigenvalue scalings alpha and squared linear projections nu^2.
+  # Cf. saddlepoint.tex eq. (alpha-final) and eq. (nu-final) for the H row.
   unit_row <- rep(0, length(beta_vec))
   unit_row[row_index] <- 1
   linear_coef <- (c_0 / var_y) * unit_row
@@ -454,159 +734,27 @@ SecPrattTest <- function(y, g, e) {
   eig <- eigen(quad_white, symmetric = TRUE)
   alpha <- as.numeric(eig$values)
   nu <- as.numeric(t(eig$vectors) %*% t(omega_sqrt) %*% linear_coef)
+
+  # Numerical floor for nu^2 (rank-one limit makes a projection vanish, but
+  # plug-in noise can produce a tiny negative).
   nu_sq <- pmax(0, nu^2)
 
-  K_fn <- function(t) {
-    rho <- 1 / (1 - 2 * t * alpha)
-    out <- -0.5 * sum(log(1 - 2 * t * alpha)) + 0.5 * t^2 * sum(nu_sq * rho)
-    return(out)
-  }
-
-  Kp_fn <- function(t) {
-    rho <- 1 / (1 - 2 * t * alpha)
-    out <- sum(alpha * rho) + t * sum(nu_sq * rho * (1 - t * alpha) * rho)
-    return(out)
-  }
-
-  Kpp_fn <- function(t) {
-    rho <- 1 / (1 - 2 * t * alpha)
-    out <- sum(2 * alpha^2 * rho^2) +
-      sum(nu_sq * rho^2 * (1 + 2 * t * alpha * rho))
-    return(out)
-  }
-
-  alpha_tol <- 1e-14
-  neg_alpha <- alpha < -alpha_tol
-  pos_alpha <- alpha > alpha_tol
-  t_lo <- if (any(neg_alpha)) {
-    max(1 / (2 * alpha[neg_alpha]))
-  } else {
-    -Inf
-  }
-  t_hi <- if (any(pos_alpha)) {
-    min(1 / (2 * alpha[pos_alpha]))
-  } else {
-    Inf
-  }
-  t_lo_safe <- if (is.finite(t_lo)) {
-    t_lo * (1 - eps_t)
-  } else {
-    t_lo
-  }
-  t_hi_safe <- if (is.finite(t_hi)) {
-    t_hi * (1 - eps_t)
-  } else {
-    t_hi
-  }
-
-  k_p_0 <- sum(alpha)
-  k_pp_0 <- 2 * sum(alpha^2) + sum(nu_sq)
-
-  lower_bound <- t_lo_safe
-  if (!is.finite(lower_bound)) {
-    lower_bound <- -1
-    while ((Kp_fn(lower_bound) - kappa) > 0) {
-      lower_bound <- 2 * lower_bound
-      if (lower_bound < -1e12) {
-        break
-      }
-    }
-  }
-
-  upper_bound <- t_hi_safe
-  if (!is.finite(upper_bound)) {
-    upper_bound <- 1
-    while ((Kp_fn(upper_bound) - kappa) < 0) {
-      upper_bound <- 2 * upper_bound
-      if (upper_bound > 1e12) {
-        break
-      }
-    }
-  }
-
-  saddle <- tryCatch(
-    {
-      stats::uniroot(
-        f = function(t) {
-          return(Kp_fn(t) - kappa)
-        },
-        interval = c(lower_bound, upper_bound),
-        tol = 1e-10,
-        extendInt = "no"
-      )
-    },
-    error = function(err) {
-      return(NULL)
-    }
+  tail <- .PrattSaddleTail(
+    x = kappa,
+    alpha = alpha,
+    nu_sq = nu_sq,
+    eps_t = eps_t,
+    w_floor = w_floor
   )
 
-  if (is.null(saddle)) {
-    out_fail <- list(
-      pval = NA_real_,
-      log10pval = NA_real_,
-      p_upper = NA_real_,
-      t_hat = NA_real_,
-      K_t_hat = NA_real_,
-      Kpp_t_hat = NA_real_,
+  out <- c(
+    tail[c("pval", "log10pval", "p_upper", "p_lower", "t_hat", "K_t_hat", "Kpp_t_hat")],
+    list(
       alpha = alpha,
       nu_sq = nu_sq,
       c_0 = c_0,
-      method_used = "saddle root failed"
+      method_used = tail$method_used
     )
-    return(out_fail)
-  }
-
-  t_hat <- saddle$root
-  k_t_hat <- K_fn(t_hat)
-  kpp_t_hat <- Kpp_fn(t_hat)
-  w_arg <- 2 * (t_hat * kappa - k_t_hat)
-  if (w_arg <= 0) {
-    w_val <- 0
-  } else {
-    w_val <- sign(t_hat) * sqrt(w_arg)
-  }
-  u_val <- t_hat * sqrt(max(0, kpp_t_hat))
-
-  if (abs(w_val) < w_floor || abs(u_val) < w_floor) {
-    p_upper <- stats::pnorm(
-      q = (kappa - k_p_0) / sqrt(k_pp_0),
-      lower.tail = FALSE
-    )
-    method_used <- "Gaussian fallback"
-  } else {
-    p_upper <- stats::pnorm(q = w_val, lower.tail = FALSE) -
-      stats::dnorm(x = w_val) * (1 / w_val - 1 / u_val)
-    p_upper <- max(0, min(1, p_upper))
-    method_used <- "Lugannani-Rice"
-  }
-
-  if (is.na(p_upper)) {
-    pval <- NA_real_
-    log10pval <- NA_real_
-  } else if (p_upper <= 0.5) {
-    log_p_upper <- stats::pnorm(q = w_val, lower.tail = FALSE, log.p = TRUE)
-    if (!is.finite(log_p_upper) || p_upper > 0) {
-      log_p_upper <- log(p_upper)
-    }
-    log_pval <- log(2) + log_p_upper
-    pval <- exp(log_pval)
-    log10pval <- log_pval / log(10)
-  } else {
-    pval <- 2 * (1 - p_upper)
-    log10pval <- log(pval) / log(10)
-  }
-
-  out <- list(
-    pval = pval,
-    log10pval = log10pval,
-    p_upper = p_upper,
-    t_hat = t_hat,
-    K_t_hat = k_t_hat,
-    Kpp_t_hat = kpp_t_hat,
-    alpha = alpha,
-    nu_sq = nu_sq,
-    c_0 = c_0,
-    method_used = method_used
   )
   return(out)
 }
@@ -620,8 +768,13 @@ SecPrattTest <- function(y, g, e) {
 #' Equivalent to calling \code{\link{PrattTest}} when only per-row inference is
 #' required; the latter is preferred as the headline API for Pratt testing from
 #' phenotypes, genotype, and exposure jointly. When \code{method = "Saddle"},
-#' all rows use row-specific Lugannani--Rice saddlepoint \eqn{p}-values
-#' computed from the empirical joint covariance of \eqn{(G, E, H)}. The
+#' all rows use row-specific Lugannani--Rice saddlepoint \eqn{p}-values from
+#' the joint Gaussian Taylor reference in
+#' \eqn{(\hat{\beta}_j, \widehat{\mathrm{Cov}}(Y, X_j), \hat{s}_Y^{2})}, with
+#' \eqn{c_0} and the joint influence-function covariance estimated under the
+#' reduced model \eqn{\beta_j = 0} and the observed outcome variance (see
+#' \code{.PrattSaddleJoint()}). No independence of \eqn{G} and \eqn{E} is
+#' assumed. The two-sided \eqn{p}-value is twice the smaller fitted tail. The
 #' \code{kappa}, IF SE, and chi-square columns are left unchanged so that the
 #' reported effect size and standard error continue to match the standard Pratt
 #' statistic.
@@ -674,9 +827,12 @@ PrattIFTest <- function(y, g, e, method = c("Wald", "Saddle", "Both")) {
 
   if (method %in% c("Saddle", "Both")) {
     for (row_index in seq_len(nrow(out))) {
-      saddle <- .PrattSaddleQuadratic(
-        results = results,
-        row_index = row_index
+      saddle <- .PrattSaddleJoint(
+        y = y,
+        g = g,
+        e = e,
+        row_index = row_index,
+        results = results
       )
       if (method == "Saddle") {
         out$method[row_index] <- "Saddle"
@@ -754,7 +910,7 @@ PrattIFTest <- function(y, g, e, method = c("Wald", "Saddle", "Both")) {
 #' @param mu_g Mean of \eqn{G} under additive coding.
 #' @param sigma_gg Variance of \eqn{G} under additive coding.
 #' @param mean_e,var_e Mean and variance of \eqn{E}.
-#' @return Named list suitable for assembling \code{.PrattSaddleH} inputs and
+#' @return Named list suitable for assembling \code{.PrattSaddleQuadratic} inputs and
 #'   Wald variances (\code{kappa}, \code{sigma_xx}, etc.).
 #' @keywords internal
 .PrattSSMomentsIndep <- function(n, bg, be, bh, var_y, mu_g, sigma_gg, mean_e, var_e) {
@@ -857,6 +1013,14 @@ PrattIFTest <- function(y, g, e, method = c("Wald", "Saddle", "Both")) {
 #' with row-specific Lugannani--Rice saddlepoint \eqn{p}-values computed from
 #' the same summary-statistic moment reconstruction.
 #'
+#' The summary-statistic saddlepoint uses the frozen-\eqn{\Sigma},
+#' coefficient-only reference (\code{.PrattSaddleQuadratic()}), because the
+#' joint influence-function covariance used by \code{PrattTest()} requires
+#' fourth moments that summary statistics do not provide. This reference
+#' omits the variability of \eqn{\widehat{\mathrm{Cov}}(Y, X_j)} driven by
+#' nonzero main effects, so it can be miscalibrated near \eqn{c_0 = 0} when
+#' main effects are present.
+#'
 #' @param n Sample size.
 #' @param bg Coefficient of G from the joint model Y ~ G + E + H.
 #' @param be Coefficient of E from the joint model Y ~ G + E + H.
@@ -899,7 +1063,8 @@ PrattTestSS <- function(
   gm <- .ResolveGMoments(maf = maf, mu_g = mu_g, var_g = var_g)
 
   # 3. Under G ⊥ E, build Σ_xx for (G,E,H), fitted κ, δ-method Var(κ), and a list
-  # that mirrors PrattIndex(...) fields so .PrattSaddleH can reuse the same CGF.
+  # that mirrors PrattIndex(...) fields so .PrattSaddleQuadratic can evaluate the
+  # frozen-Sigma CGF (the joint reference needs individual-level data).
   ss <- .PrattSSMomentsIndep(
     n = n,
     bg = bg,

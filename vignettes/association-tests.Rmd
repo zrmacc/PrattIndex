@@ -108,20 +108,48 @@ both <- PrattTest(dat$y, dat$g, dat$e, method = "Both")
 both
 ```
 
-Under the row-specific coefficient-zero null, the saddlepoint implementation
-represents the fitted Pratt component as a linear-plus-quadratic form in an
-asymptotic Gaussian coefficient error. It evaluates the closed-form cumulant
-generating function and uses the Lugannani--Rice approximation, with a Gaussian
-fallback near the center.
+Under the row-specific coefficient-zero null `beta_j = 0`, the saddlepoint
+implementation uses a joint Gaussian Taylor reference for the fitted Pratt
+component. Write `gamma_j = Cov(Y, X_j)` and `s_Y^2 = Var(Y)`, and let
+`(D_beta, D_gamma, D_s)` be jointly Gaussian with covariance `Xi / N`, where
+`Xi` is the joint influence-function covariance of the estimates of
+`(beta_j, gamma_j, s_Y^2)`. The reference is
+
+```
+T_N = (c0 / s_Y^2) D_beta + D_beta D_gamma / s_Y^2 - c0 D_beta D_s / s_Y^4,
+```
+
+where `c0` is the null value of `gamma_j`. This retains the variability of the
+estimated covariance `Cov(Y, X_j)` that is driven by nonzero main effects. An
+earlier coefficient-only reference held that covariance fixed and therefore gave
+the wrong null law near `c0 = 0` whenever G or E had a main effect.
+
+`T_N` is quadratic-plus-linear and has rank at most two after whitening, so its
+cumulant generating function is closed form. The p-value is twice the smaller
+Lugannani--Rice tail, capped at one, with a centered Gaussian fallback near the
+mean. The reference is not recentered to remove its order `1/N` null mean. The
+plug-in estimates are:
+
+- `c0` from the reduced model that omits `X_j`;
+- `Xi` as the empirical covariance of the reduced-model influence scores, which
+  does not assume homoskedasticity or independence of G and E;
+- `s_Y^2` as the observed outcome variance.
+
+When `sqrt(N) * c0` is of order one, the error in the estimate of `c0` is of the
+same order as the reference scale. In that region the plug-in p-value can be
+conservative, even though the reference evaluated at the true `c0` is well
+calibrated.
 
 With `method = "Saddle"`, only `pval` and `log10pval` are replaced; `kappa`,
 `se`, and `chisq` remain the Wald/IF summaries. With `method = "Both"`, the Wald
 values stay in `pval` and the additional columns `pval_saddle` and
 `log10pval_saddle` contain the saddlepoint result.
 
-The saddlepoint was developed for near-degenerate H-row cells. Simulation work
-shows improvement in the severe cancellation case but mild conservatism in many
-regular cells, so it is an opt-in method. It targets the `beta_j = 0` branch of
+The saddlepoint was developed for near-degenerate H-row cells. Earlier
+simulation work, run with the coefficient-only reference, showed improvement in
+the severe cancellation case but mild conservatism in many regular cells. The
+joint reference has not yet been evaluated across the full calibration grid, so
+the saddlepoint remains an opt-in method. It targets the `beta_j = 0` branch of
 the composite `kappa_j = 0` null; do not assume calibration on the separate
 `Cov(Y,X_j) = 0` branch without further study.
 
@@ -160,7 +188,12 @@ correlation is material. Supply moments on the same G/E scales used to estimate
 the joint coefficients. In particular, do not supply a raw-dosage MAF together
 with coefficients fitted to standardized G.
 
-The `method` choices and output-column conventions match `PrattTest()`.
+The `method` choices and output-column conventions match `PrattTest()`. The
+summary-statistic saddlepoint, however, still uses the coefficient-only
+reference that holds the predictor covariance and outcome variance fixed. The
+joint influence-function covariance needs fourth moments that summary
+statistics do not supply. As a result, `PrattTestSS(method = "Saddle")` can be
+miscalibrated near `c0 = 0` when G or E has a main effect.
 
 ### Second-order strict-null test
 

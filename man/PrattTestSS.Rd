@@ -62,4 +62,12 @@ With \code{method = "Wald"}, all rows use delta-method Wald chi-square
 \code{kappa}, \code{se}, and \code{chisq} columns, but replace \code{pval}
 with row-specific Lugannani--Rice saddlepoint \eqn{p}-values computed from
 the same summary-statistic moment reconstruction.
+
+The summary-statistic saddlepoint uses the frozen-\eqn{\Sigma},
+coefficient-only reference (\code{.PrattSaddleQuadratic()}), because the
+joint influence-function covariance used by \code{PrattTest()} requires
+fourth moments that summary statistics do not provide. This reference
+omits the variability of \eqn{\widehat{\mathrm{Cov}}(Y, X_j)} driven by
+nonzero main effects, so it can be miscalibrated near \eqn{c_0 = 0} when
+main effects are present.
 }

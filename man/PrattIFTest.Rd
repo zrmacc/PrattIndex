@@ -26,8 +26,13 @@ Data.frame of results with columns \code{term}, \code{method},
 Equivalent to calling \code{\link{PrattTest}} when only per-row inference is
 required; the latter is preferred as the headline API for Pratt testing from
 phenotypes, genotype, and exposure jointly. When \code{method = "Saddle"},
-all rows use row-specific Lugannani--Rice saddlepoint \eqn{p}-values
-computed from the empirical joint covariance of \eqn{(G, E, H)}. The
+all rows use row-specific Lugannani--Rice saddlepoint \eqn{p}-values from
+the joint Gaussian Taylor reference in
+\eqn{(\hat{\beta}_j, \widehat{\mathrm{Cov}}(Y, X_j), \hat{s}_Y^{2})}, with
+\eqn{c_0} and the joint influence-function covariance estimated under the
+reduced model \eqn{\beta_j = 0} and the observed outcome variance (see
+\code{.PrattSaddleJoint()}). No independence of \eqn{G} and \eqn{E} is
+assumed. The two-sided \eqn{p}-value is twice the smaller fitted tail. The
 \code{kappa}, IF SE, and chi-square columns are left unchanged so that the
 reported effect size and standard error continue to match the standard Pratt
 statistic.

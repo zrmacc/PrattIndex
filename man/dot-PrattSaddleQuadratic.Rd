@@ -2,7 +2,7 @@
 % Please edit documentation in R/test.R
 \name{.PrattSaddleQuadratic}
 \alias{.PrattSaddleQuadratic}
-\title{Generic saddlepoint p-value for a Pratt index row}
+\title{Frozen-\eqn{\Sigma} saddlepoint p-value for a Pratt index row}
 \usage{
 .PrattSaddleQuadratic(
   results,
@@ -28,15 +28,26 @@ stand-in with \code{beta}, \code{kappa}, \code{cov_xx},
 fallback is used.}
 }
 \value{
-Named list with \code{pval}, \code{p_upper}, saddle diagnostics,
-eigenvalue coefficients, the row-specific \code{c_0}, and
+Named list with \code{pval}, \code{p_upper}, \code{p_lower}, saddle
+diagnostics, eigenvalue coefficients, the row-specific \code{c_0}, and
 \code{method_used}.
 }
 \description{
 Under the row-specific null, \eqn{\hat{\kappa}_j} is represented as a
 linear-plus-quadratic form in the asymptotic Gaussian joint-model
-coefficient error. This helper evaluates the closed-form CGF after
-whitening and spectral decomposition, then applies the Lugannani--Rice
-upper-tail approximation mirrored to a two-sided p-value.
+coefficient error, with the predictor covariance and outcome variance held
+fixed at their plug-in values. This coefficient-only reference omits the
+\eqn{O_p(N^{-1/2})} variability of \eqn{\widehat{\mathrm{Cov}}(Y, X_j)}
+driven by nonzero main effects, so it matches the correct singular limit
+at \eqn{c_0 = 0} only at the global null. For the H row it reduces to the
+closed forms of \code{Development/notes/saddlepoint.tex}:
+\deqn{\alpha_{\pm} = \frac{\hat{\sigma}^{2}_{\mathrm{resid}}}{2 N \hat{\sigma}^{2}_{Y}}\bigl(1 \pm r\bigr),
+      \quad \nu_{\pm}^{2} = \frac{c_{0}^{2}\,\hat{\sigma}^{2}_{\mathrm{resid}}}{2 N \hat{\sigma}^{4}_{Y}\,\hat{\sigma}_{H \mid GE}}\bigl(1 \pm 1/r\bigr),
+      \quad r = \sqrt{\hat{\sigma}_{HH}/\hat{\sigma}_{H \mid GE}}.}
+It is retained for the summary-statistic path (\code{PrattTestSS()}),
+where the fourth moments needed to estimate the joint influence-function
+covariance are not available. Individual-level tests use
+\code{.PrattSaddleJoint()}. The CGF is evaluated after whitening and
+spectral decomposition by \code{.PrattSaddleTail()}.
 }
 \keyword{internal}

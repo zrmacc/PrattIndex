@@ -1,3 +1,28 @@
+# PrattIndex 0.0.5
+
+## Saddlepoint reference
+
+- `PrattTest()` and `PrattIFTest()` with `method = "Saddle"` or `"Both"` now
+  use the joint Gaussian Taylor reference
+  `T_N = (c0/s_Y^2) D_beta + D_beta D_gamma / s_Y^2 - c0 D_beta D_s / s_Y^4`
+  in the estimated coefficient, covariance `Cov(Y, X_j)`, and outcome
+  variance, for all G, E, and H rows. The previous frozen-covariance,
+  coefficient-only reference omitted the variability of the estimated
+  covariance driven by main effects and gave the wrong singular limit at
+  `c0 = 0`. For example, the correct weights are (1.1151, -0.4484) rather than
+  (0.9107, -0.2440) in the Study 1 second-order design.
+- Plug-in choices are isolated in `.PrattJointPlugin()`: `c0` and the joint
+  influence-function covariance are estimated under the reduced model (the
+  empirical covariance of reduced-model influence scores), the observed
+  outcome variance is used, and the `D_s` term is retained.
+- Two-sided saddlepoint p-values are twice the smaller fitted tail. Both
+  Lugannani--Rice tails are computed directly, including on the log scale.
+- `kappa`, `se`, `chisq`, and Wald p-values are unchanged.
+- `.PrattSaddleH()` now requires individual-level `y`, `g`, and `e`. The
+  frozen reference remains available as `.PrattSaddleQuadratic()` and is still
+  used by `PrattTestSS(method = "Saddle")`, which lacks the fourth moments the
+  joint reference needs.
+
 # PrattIndex 0.0.4.9000
 
 ## Association testing

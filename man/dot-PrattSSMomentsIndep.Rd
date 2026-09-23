@@ -20,7 +20,7 @@
 \item{mean_e, var_e}{Mean and variance of \eqn{E}.}
 }
 \value{
-Named list suitable for assembling \code{.PrattSaddleH} inputs and
+Named list suitable for assembling \code{.PrattSaddleQuadratic} inputs and
 Wald variances (\code{kappa}, \code{sigma_xx}, etc.).
 }
 \description{
