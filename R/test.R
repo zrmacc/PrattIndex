@@ -205,6 +205,39 @@ SecPrattTest <- function(y, g, e) {
 }
 
 
+# A nonnegative difference of moments can vanish at perfect correlation.
+# Compare only the two operands, in their own units.
+.PrattMomentGap <- function(upper, lower) {
+  gap <- upper - lower
+  if (gap <= 8 * .Machine$double.eps * upper) 0 else gap
+}
+
+
+# For centered Gaussian U, V the reference is
+# c_0 U / (var_y sqrt(n)) + U V / (var_y n).
+# Standardize each factor before taking their sum and difference. The two
+# resulting independent normals, rescaled to unit variance, have squared
+# loadings (1 + rho)/2 and (1 - rho)/2 in standardized U.
+.PrattProductSpectrum <- function(var_u, var_v, cov_uv, c_0, var_y, n) {
+  sd_product <- sqrt(var_u) * sqrt(var_v)
+  linear_var <- (c_0 / var_y * sqrt(var_u / n))^2
+  if (sd_product == 0) {
+    # The product vanishes, but a Gaussian linear term can remain.
+    return(list(alpha = numeric(3L), nu_sq = c(0, linear_var, 0)))
+  }
+
+  # Compute the smaller loading before division to avoid subtracting
+  # a rounded correlation from one. Only snap roundoff at |rho| = 1.
+  gap <- .PrattMomentGap(sd_product, abs(cov_uv))
+  small <- 0.5 * (gap / sd_product)
+  weights <- if (cov_uv >= 0) c(1 - small, 0, small) else c(small, 0, 1 - small)
+  list(
+    alpha = (sd_product / var_y / n) * weights * c(1, 0, -1),
+    nu_sq = linear_var * weights
+  )
+}
+
+
 #' Spectral form of the joint Gaussian Taylor reference
 #'
 #' For \eqn{D = (D_{\beta}, D_{\gamma}, D_{s})^{\top} \sim N(0, \Xi/N)}, the
@@ -212,12 +245,15 @@ SecPrattTest <- function(y, g, e) {
 #' \deqn{T_N = \frac{c_0}{s_Y^{2}} D_{\beta} + \frac{1}{s_Y^{2}} D_{\beta}
 #'   D_{\gamma} - \frac{c_0}{s_Y^{4}} D_{\beta} D_{s}
 #'   = l^{\top} D + D^{\top} B D.}
-#' With the symmetric square root \eqn{\Xi^{1/2}}, the eigendecomposition
-#' \eqn{\Xi^{1/2} B \Xi^{1/2} / N = Q\,\mathrm{diag}(\alpha)\,Q^{\top}} and
-#' \eqn{\nu = Q^{\top}\Xi^{1/2} l / \sqrt{N}} give
+#' Let \eqn{U = \sqrt{N} D_{\beta}} and
+#' \eqn{V = \sqrt{N}(D_{\gamma} - c_0 D_s / s_Y^2)} have standard deviations
+#' \eqn{\sigma_U, \sigma_V} and correlation \eqn{\rho}. Then
 #' \eqn{T_N = \sum_k (\alpha_k W_k^{2} + \nu_k W_k)} with independent standard
-#' normal \eqn{W_k}. \eqn{B} has rank two, so one eigenvalue is zero; its
-#' \eqn{\nu} coordinate is zero whenever \eqn{\Xi} is nonsingular.
+#' normal \eqn{W_k} and coefficients
+#' \deqn{\alpha_{\pm} = \frac{\sigma_U \sigma_V}{2 N s_Y^2}(\rho \pm 1),
+#' \qquad \nu_{\pm}^2 = \frac{c_0^2 \sigma_U^2}{2 N s_Y^4}(1 \pm \rho).}
+#' The third eigenvalue is zero. If either variance vanishes, only the
+#' linear term can remain. The signs of \eqn{\nu} are arbitrary.
 #'
 #' @param c_0 Null covariance \eqn{\mathrm{Cov}(Y, X_j)} under \eqn{\beta_j = 0}.
 #' @param var_y Outcome variance \eqn{s_Y^{2}}.
@@ -246,20 +282,26 @@ SecPrattTest <- function(y, g, e) {
     b_mat[3L, 1L] <- b_mat[1L, 3L]
   }
 
-  # Symmetric square root of Xi; clip round-off negative eigenvalues.
+  # Project onto U and V before computing the spectrum. When c_0 = 0
+  # the outcome-variance score does not enter either factor.
   xi <- 0.5 * (xi + t(xi))
-  eig_xi <- eigen(xi, symmetric = TRUE)
-  xi_sqrt <- eig_xi$vectors %*%
-    diag(sqrt(pmax(eig_xi$values, 0)), 3L) %*%
-    t(eig_xi$vectors)
-
-  c_mat <- xi_sqrt %*% b_mat %*% xi_sqrt / n
-  c_mat <- 0.5 * (c_mat + t(c_mat))
-  eig_c <- eigen(c_mat, symmetric = TRUE)
-  alpha <- as.numeric(eig_c$values)
-  alpha[abs(alpha) <= 1e-10 * max(abs(alpha))] <- 0
-  nu <- as.numeric(t(eig_c$vectors) %*% xi_sqrt %*% l_vec) / sqrt(n)
-  nu_sq <- nu^2
+  var_v <- xi[2L, 2L]
+  cov_uv <- xi[1L, 2L]
+  if (include_ds && c_0 != 0) {
+    k <- c_0 / var_y
+    cov_uv <- cov_uv - k * xi[1L, 3L]
+    # Var(X - Y) = (sd(X) - sd(Y))^2 + 2 (sd(X) sd(Y) - Cov(X,Y)).
+    # Keep the squared difference even for perfectly correlated scores.
+    sd_gamma <- sqrt(xi[2L, 2L])
+    sd_scaled <- abs(k) * sqrt(xi[3L, 3L])
+    sd_diff <- .PrattMomentGap(max(sd_gamma, sd_scaled), min(sd_gamma, sd_scaled))
+    gap <- .PrattMomentGap(sd_gamma * sd_scaled, k * xi[2L, 3L])
+    var_v <- sd_diff^2 + 2 * gap
+  }
+  spectrum <- .PrattProductSpectrum(xi[1L, 1L], var_v, cov_uv, c_0, var_y, n)
+  alpha <- spectrum$alpha
+  nu_sq <- spectrum$nu_sq
+  nu <- sqrt(nu_sq)
 
   mean_t <- sum(alpha)
   var_t <- 2 * sum(alpha^2) + sum(nu_sq)
@@ -337,9 +379,8 @@ SecPrattTest <- function(y, g, e) {
 
   # CGF convergence interval. At the rank-one boundary, no eigenvalue is
   # negative and the lower endpoint is -Inf rather than 1 / (2 * alpha_neg).
-  alpha_tol <- 1e-14
-  neg_alpha <- alpha < -alpha_tol
-  pos_alpha <- alpha > alpha_tol
+  neg_alpha <- alpha < 0
+  pos_alpha <- alpha > 0
   t_lo <- if (any(neg_alpha)) {
     max(1 / (2 * alpha[neg_alpha]))
   } else {
@@ -674,8 +715,8 @@ SecPrattTest <- function(y, g, e) {
 #' It is retained for the summary-statistic path (\code{PrattTestSS()}),
 #' where the fourth moments needed to estimate the joint influence-function
 #' covariance are not available. Individual-level tests use
-#' \code{.PrattSaddleJoint()}. The CGF is evaluated after whitening and
-#' spectral decomposition by \code{.PrattSaddleTail()}.
+#' \code{.PrattSaddleJoint()}. The analytical spectral coefficients are
+#' passed to \code{.PrattSaddleTail()} to evaluate the CGF and its tails.
 #'
 #' @param results Output of \code{PrattIndex(y, g, e)} or a summary-statistic
 #'   stand-in with \code{beta}, \code{kappa}, \code{cov_xx},
@@ -716,28 +757,18 @@ SecPrattTest <- function(y, g, e) {
   )
   c_0 <- as.numeric(cov_xx[row_index, , drop = FALSE] %*% beta_null)
 
-  omega <- (var_resid / n) * cov_xx_inv
-  chol_omega <- chol(omega)
-  omega_sqrt <- t(chol_omega)
-
-  # Eigenvalue scalings alpha and squared linear projections nu^2.
-  # Cf. saddlepoint.tex eq. (alpha-final) and eq. (nu-final) for the H row.
-  unit_row <- rep(0, length(beta_vec))
-  unit_row[row_index] <- 1
-  linear_coef <- (c_0 / var_y) * unit_row
-  quad_coef <- (
-    outer(unit_row, cov_xx[row_index, ]) +
-      outer(cov_xx[row_index, ], unit_row)
-  ) / (2 * var_y)
-
-  quad_white <- t(omega_sqrt) %*% quad_coef %*% omega_sqrt
-  eig <- eigen(quad_white, symmetric = TRUE)
-  alpha <- as.numeric(eig$values)
-  nu <- as.numeric(t(eig$vectors) %*% t(omega_sqrt) %*% linear_coef)
-
-  # Numerical floor for nu^2 (rank-one limit makes a projection vanish, but
-  # plug-in noise can produce a tiny negative).
-  nu_sq <- pmax(0, nu^2)
+  # For coefficient error Z with covariance var_resid * Sigma^{-1},
+  # U = Z_j and V = (Sigma Z)_j have covariance var_resid.
+  spectrum <- .PrattProductSpectrum(
+    var_u = var_resid * cov_xx_inv[row_index, row_index],
+    var_v = var_resid * cov_xx[row_index, row_index],
+    cov_uv = var_resid,
+    c_0 = c_0,
+    var_y = var_y,
+    n = n
+  )
+  alpha <- spectrum$alpha
+  nu_sq <- spectrum$nu_sq
 
   tail <- .PrattSaddleTail(
     x = kappa,

@@ -30,11 +30,14 @@ second-order Taylor reference for a Pratt row under \eqn{\beta_j = 0} is
 \deqn{T_N = \frac{c_0}{s_Y^{2}} D_{\beta} + \frac{1}{s_Y^{2}} D_{\beta}
   D_{\gamma} - \frac{c_0}{s_Y^{4}} D_{\beta} D_{s}
   = l^{\top} D + D^{\top} B D.}
-With the symmetric square root \eqn{\Xi^{1/2}}, the eigendecomposition
-\eqn{\Xi^{1/2} B \Xi^{1/2} / N = Q\,\mathrm{diag}(\alpha)\,Q^{\top}} and
-\eqn{\nu = Q^{\top}\Xi^{1/2} l / \sqrt{N}} give
+Let \eqn{U = \sqrt{N} D_{\beta}} and
+\eqn{V = \sqrt{N}(D_{\gamma} - c_0 D_s / s_Y^2)} have standard deviations
+\eqn{\sigma_U, \sigma_V} and correlation \eqn{\rho}. Then
 \eqn{T_N = \sum_k (\alpha_k W_k^{2} + \nu_k W_k)} with independent standard
-normal \eqn{W_k}. \eqn{B} has rank two, so one eigenvalue is zero; its
-\eqn{\nu} coordinate is zero whenever \eqn{\Xi} is nonsingular.
+normal \eqn{W_k} and coefficients
+\deqn{\alpha_{\pm} = \frac{\sigma_U \sigma_V}{2 N s_Y^2}(\rho \pm 1),
+\qquad \nu_{\pm}^2 = \frac{c_0^2 \sigma_U^2}{2 N s_Y^4}(1 \pm \rho).}
+The third eigenvalue is zero. If either variance vanishes, only the
+linear term can remain. The signs of \eqn{\nu} are arbitrary.
 }
 \keyword{internal}

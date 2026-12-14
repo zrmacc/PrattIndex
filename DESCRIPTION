@@ -1,6 +1,6 @@
 Package: PrattIndex
 Title: Inference on the Pratt Index
-Version: 0.0.6
+Version: 0.0.7
 Authors@R: person("Zachary", "McCaw", email = "zmccaw@alumni.harvard.edu",
     role = c("aut", "cre"), comment = c(ORCID = "0000-0002-2006-9828"))
 Description: Estimates Pratt indices for genetic, environmental, and

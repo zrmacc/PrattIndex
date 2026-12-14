@@ -47,7 +47,7 @@ closed forms of \code{Development/notes/saddlepoint.tex}:
 It is retained for the summary-statistic path (\code{PrattTestSS()}),
 where the fourth moments needed to estimate the joint influence-function
 covariance are not available. Individual-level tests use
-\code{.PrattSaddleJoint()}. The CGF is evaluated after whitening and
-spectral decomposition by \code{.PrattSaddleTail()}.
+\code{.PrattSaddleJoint()}. The analytical spectral coefficients are
+passed to \code{.PrattSaddleTail()} to evaluate the CGF and its tails.
 }
 \keyword{internal}

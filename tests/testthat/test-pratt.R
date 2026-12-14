@@ -238,7 +238,8 @@ test_that("PrattTestSS frozen-Sigma H-row saddlepoint matches its closed forms",
   nonzero <- abs(sad_generic$alpha) > 1e-12 * max(abs(sad_generic$alpha))
   expect_equal(sort(sad_generic$alpha[nonzero]), sort(alpha_closed), tolerance = 1e-8)
   expect_equal(sad_generic$c_0, c_0, tolerance = 1e-10)
-  expect_lt(abs(sum(sad_generic$nu_sq) / sum(nu_sq_closed) - 1), 1e-8)
+  expect_equal(sad_generic$nu_sq[c(1L, 3L)], nu_sq_closed, tolerance = 1e-10)
+  expect_identical(sad_generic$nu_sq[[2L]], 0)
 
   public <- PrattTestSS(
     n = n,

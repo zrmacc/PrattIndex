@@ -157,6 +157,138 @@ test_that("joint reference moments and bivariate reduction are consistent", {
   expect_equal(n * spec_biv$alpha[c(1L, 3L)], weights_biv, tolerance = 1e-8)
 })
 
+test_that("linear coefficients are paired with the correct quadratic weights", {
+  # With k = 1/2, the two factors have variances 4 and 9 and covariance -3.
+  xi <- matrix(c(4, -2, 2, -2, 10, 2, 2, 2, 4), 3L)
+  n <- 137
+  spec <- joint_spectrum(c_0 = 1, var_y = 2, xi = xi, n = n)
+  expect_equal(n * spec$alpha, c(0.75, 0, -2.25), tolerance = 1e-13)
+  expect_equal(n * spec$nu_sq, c(0.25, 0, 0.75), tolerance = 1e-13)
+  expect_equal(spec$nu^2, spec$nu_sq, tolerance = 1e-13)
+
+  # Scaling Y by h scales the three scores by h, h, and h^2.
+  for (h in c(1e-8, -1e8)) {
+    scale <- c(h, h, h^2)
+    scaled <- joint_spectrum(
+      c_0 = h, var_y = 2 * h^2, xi = xi * outer(scale, scale), n = n
+    )
+    expect_equal(scaled$alpha, spec$alpha, tolerance = 1e-13)
+    expect_equal(scaled$nu_sq, spec$nu_sq, tolerance = 1e-13)
+  }
+})
+
+test_that("interaction saddlepoint p-values are invariant to outcome scaling", {
+  # Balanced design with c_0 = 0 and a single nonzero quadratic weight.
+  dat <- expand.grid(g = c(-1, 1), e = c(-1, 1), y = c(-1, 0, 0, 1), i = 1:8)
+  y <- dat$y + dat$g * dat$e / 8
+  interaction_p <- function(h) {
+    fit <- PrattTest(h * y, dat$g, dat$e, method = "Both")
+    fit$pval_saddle[fit$term == "H"]
+  }
+  reference <- interaction_p(1)
+  expect_true(is.finite(reference) && reference > 0 && reference < 1)
+  for (h in c(2^24, 2^-24, -1e8)) {
+    expect_equal(interaction_p(h), reference, tolerance = 1e-10)
+  }
+})
+
+test_that("joint reference handles singular influence-function covariance", {
+  n <- 137
+
+  # Independent centered A, B, and Y under the strict global null give
+  # phi_beta = phi_gamma = ABY and hence a rank-one quadratic reference.
+  xi_rank_one <- matrix(
+    c(1, 1, 0, 1, 1, 0, 0, 0, 2),
+    nrow = 3L,
+    ncol = 3L
+  )
+  spec_rank_one <- joint_spectrum(
+    c_0 = 0,
+    var_y = 1,
+    xi = xi_rank_one,
+    n = n
+  )
+  expect_equal(spec_rank_one$alpha, c(1 / n, 0, 0), tolerance = 1e-12)
+  expect_equal(spec_rank_one$nu_sq, rep(0, 3L), tolerance = 1e-12)
+
+  # Here phi_gamma = phi_s and c_0 = var_y. The quadratic term cancels
+  # and the reference is purely normal with variance 40 / (9 n).
+  xi_normal <- matrix(
+    c(
+      40 / 9, 1, 1,
+      1, 59 / 8, 59 / 8,
+      1, 59 / 8, 59 / 8
+    ),
+    nrow = 3L,
+    ncol = 3L
+  )
+  spec_normal <- joint_spectrum(
+    c_0 = 7 / 2,
+    var_y = 7 / 2,
+    xi = xi_normal,
+    n = n
+  )
+  expect_identical(spec_normal$alpha, numeric(3L))
+  expect_equal(sum(spec_normal$nu_sq), 40 / (9 * n), tolerance = 1e-12)
+  expect_equal(spec_normal$mean, 0, tolerance = 1e-12)
+  expect_equal(spec_normal$var, 40 / (9 * n), tolerance = 1e-12)
+
+  # Cancellation must still be exact when the two scores use different units.
+  for (h in c(-10, 1e7)) {
+    scale <- c(h, h, h^2)
+    scaled <- joint_spectrum(
+      c_0 = h * 7 / 2, var_y = h^2 * 7 / 2,
+      xi = xi_normal * outer(scale, scale), n = n
+    )
+    expect_identical(scaled$alpha, numeric(3L))
+    expect_equal(scaled$nu_sq, spec_normal$nu_sq, tolerance = 1e-13)
+  }
+
+  tail_normal <- saddle_tail(
+    x = 2 * sqrt(spec_normal$var),
+    alpha = spec_normal$alpha,
+    nu_sq = spec_normal$nu_sq
+  )
+  expect_equal(tail_normal$pval, 2 * stats::pnorm(-2), tolerance = 1e-10)
+})
+
+test_that("joint spectrum retains numerically resolved small eigenvalues", {
+  # At c_0 = 0 with Xi[1:2, 1:2] = ((1, rho), (rho, 1)), the
+  # nonzero quadratic eigenvalues are (rho + 1) / 2 and (rho - 1) / 2.
+  # The smaller value below is genuine and well above roundoff.
+  rho_resolved <- 1 - 2e-12
+  xi_resolved <- matrix(
+    c(1, rho_resolved, 0, rho_resolved, 1, 0, 0, 0, 1),
+    nrow = 3L,
+    ncol = 3L
+  )
+  spec_resolved <- joint_spectrum(
+    c_0 = 0,
+    var_y = 1,
+    xi = xi_resolved,
+    n = 1
+  )
+  expected <- c((1 + rho_resolved) / 2, 0, (rho_resolved - 1) / 2)
+  expect_equal(spec_resolved$alpha, expected, tolerance = 5e-14)
+  expect_lt(abs(spec_resolved$alpha[[3L]]), 1e-10 * max(abs(spec_resolved$alpha)))
+  expect_lt(spec_resolved$alpha[[3L]], 0)
+
+  # A correlation within roundoff of one gives a rank-one reference.
+  rho_roundoff <- 1 - 2 * .Machine$double.eps
+  xi_roundoff <- matrix(
+    c(1, rho_roundoff, 0, rho_roundoff, 1, 0, 0, 0, 1),
+    nrow = 3L,
+    ncol = 3L
+  )
+  spec_roundoff <- joint_spectrum(
+    c_0 = 0,
+    var_y = 1,
+    xi = xi_roundoff,
+    n = 1
+  )
+  expect_identical(spec_roundoff$alpha, c(1, 0, 0))
+})
+
 test_that("Lugannani-Rice tails agree with Davies for the joint reference", {
   n <- 1000
 

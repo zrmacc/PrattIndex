@@ -1,3 +1,9 @@
+# PrattIndex 0.0.7
+
+* Compute saddlepoint eigenvalues and squared linear coefficients analytically in `PrattTest()`, `PrattIFTest()`, and `PrattTestSS()`.
+* Preserve small nonzero eigenvalues and handle exact cancellation of the quadratic term in the Gaussian reference.
+* Add regression tests for singular covariance matrices, the pairing of linear and quadratic coefficients, and invariance to outcome scaling.
+
 # PrattIndex 0.0.6
 
 * Evaluate log-scale Wald tails directly to preserve finite results when ordinary probabilities underflow.
