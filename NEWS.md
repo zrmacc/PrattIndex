@@ -1,3 +1,8 @@
+## Version 0.0.6
+
+* Evaluate log-scale Wald tails directly to preserve finite results when ordinary probabilities underflow.
+* Hoist constant matrix products out of the influence-function loop.
+
 # PrattIndex 0.0.5
 
 ## Saddlepoint reference

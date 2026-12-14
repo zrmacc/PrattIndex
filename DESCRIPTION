@@ -1,8 +1,8 @@
 Package: PrattIndex
 Title: Inference on the Pratt Index
-Version: 0.0.5
-Author: Zachary McCaw [aut, cre] (<https://orcid.org/0000-0002-2006-9828>)
-Maintainer: Zachary McCaw <zmccaw@alumni.harvard.edu>
+Version: 0.0.6
+Authors@R: person("Zachary", "McCaw", email = "zmccaw@alumni.harvard.edu",
+    role = c("aut", "cre"), comment = c(ORCID = "0000-0002-2006-9828"))
 Description: Estimates Pratt indices for genetic, environmental, and
     gene-by-environment interaction terms in linear association models. Provides
     individual-level influence-function Wald tests, optional saddlepoint
