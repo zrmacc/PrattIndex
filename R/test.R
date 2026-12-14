@@ -812,7 +812,7 @@ PrattIFTest <- function(y, g, e, method = c("Wald", "Saddle", "Both")) {
 
   out$chisq <- (out$kappa / out$se)^2
   out$pval <- stats::pchisq(q = out$chisq, df = 1, lower.tail = FALSE)
-  out$log10pval <- log(out$pval) / log(10)
+  out$log10pval <- stats::pchisq(out$chisq, df = 1L, lower.tail = FALSE, log.p = TRUE) / log(10)
 
   # Degenerate variance: if se is 0 or non-finite, p-value is undefined.
   bad <- (!is.finite(out$se)) | (out$se == 0)
@@ -1089,7 +1089,7 @@ PrattTestSS <- function(
   )
   out$chisq <- (out$kappa / out$se)^2
   out$pval <- stats::pchisq(q = out$chisq, df = 1L, lower.tail = FALSE)
-  out$log10pval <- log(out$pval) / log(10)
+  out$log10pval <- stats::pchisq(out$chisq, df = 1L, lower.tail = FALSE, log.p = TRUE) / log(10)
 
   # 5. If Var(κ) is zero or unstable, Wald ratio and p-value are undefined.
   bad <- (!is.finite(out$se)) | (out$se == 0)

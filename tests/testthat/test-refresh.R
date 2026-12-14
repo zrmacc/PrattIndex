@@ -1,0 +1,10 @@
+test_that("Wald log tails survive probability underflow", {
+  set.seed(31)
+  g <- rbinom(2000, 2, 0.4)
+  e <- rnorm(2000)
+  y <- g * e + rnorm(2000, sd = 0.1)
+  a <- PrattTest(y, g, e)
+  expect_true(any(a$pval == 0))
+  expect_true(all(is.finite(a$log10pval)))
+  expect_equal(sum(a$kappa), unname(summary(lm(y ~ g * e))$r.squared), tolerance = 1e-8)
+})
