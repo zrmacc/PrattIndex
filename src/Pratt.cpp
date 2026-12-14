@@ -186,6 +186,8 @@ SEXP PrattInfluenceCpp(const arma::colvec& y, const arma::colvec& g, const arma:
   const arma::mat Db  = arma::diagmat(beta);                  // 3 x 3
   
   // Output --------------------------------------------------------------------
+  const arma::mat weighted_inv = Dxy * SigmaXX_inv;
+  const arma::mat linear = weighted_inv + Db;
   arma::mat psi(n, 3, arma::fill::zeros);
   
   for (arma::uword i = 0; i < n; ++i) {
@@ -197,8 +199,8 @@ SEXP PrattInfluenceCpp(const arma::colvec& y, const arma::colvec& g, const arma:
     const arma::vec DeltaXY = (u * v) - SigmaXY;        // 3 x 1
     const double DeltaYY = (v * v) - SigmaYY;           // scalar
     
-    const arma::vec term1 = (Dxy * SigmaXX_inv + Db) * DeltaXY; // 3 x 1
-    const arma::vec term2 = Dxy * SigmaXX_inv * DeltaXX * beta; // 3 x 1
+    const arma::vec term1 = linear * DeltaXY; // 3 x 1
+    const arma::vec term2 = weighted_inv * DeltaXX * beta; // 3 x 1
     
     const arma::vec if_kappa =
       (term1 - term2) / SigmaYY - (kappa * (DeltaYY / SigmaYY));
